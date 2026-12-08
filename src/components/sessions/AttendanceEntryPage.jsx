@@ -6,6 +6,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { LoadingSpinner } from '../shared/LoadingSpinner.jsx';
+import { ConfirmDialog } from '../shared/ConfirmDialog.jsx';
 import * as api from '../../api/api.js';
 
 /**
@@ -18,10 +19,12 @@ export function AttendanceEntryPage() {
   const [students, setStudents]       = useState([]);
   const [values, setValues]           = useState({});
   const [notes, setNotes]             = useState({});
+  const [focusedNote, setFocusedNote] = useState(null);
   const [loading, setLoading]         = useState(true);
   const [saving, setSaving]           = useState(false);
   const [error, setError]             = useState('');
   const [success, setSuccess]         = useState('');
+  const [confirmZero, setConfirmZero] = useState(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -79,20 +82,22 @@ export function AttendanceEntryPage() {
   };
 
   /**
-   * Save all attendance records.
-   * @param {React.FormEvent} e
+   * Build the attendance payload from current form state.
+   * @returns {{ project_student_id: number, minutes_present: number, notes: string }[]}
    */
-  const handleSave = async (e) => {
-    e.preventDefault();
-    setError('');
-    setSuccess('');
+  const buildAttendance = () => students.map(s => ({
+    project_student_id: s.project_student_id,
+    minutes_present: parseMinutes(values[s.project_student_id] ?? 0),
+    notes: notes[s.project_student_id] ?? '',
+  }));
+
+  /**
+   * Send the attendance payload to the server.
+   * @param {{ project_student_id: number, minutes_present: number, notes: string }[]} attendance
+   */
+  const doSave = async (attendance) => {
     setSaving(true);
     try {
-      const attendance = students.map(s => ({
-        project_student_id: s.project_student_id,
-        minutes_present: parseMinutes(values[s.project_student_id] ?? 0),
-        notes: notes[s.project_student_id] ?? '',
-      }));
       await api.saveSessionAttendance(token, parseInt(sessionId), attendance);
       setSuccess('Attendance saved successfully.');
       loadData();
@@ -101,6 +106,42 @@ export function AttendanceEntryPage() {
     } finally {
       setSaving(false);
     }
+  };
+
+  /**
+   * Validate and save. If any student has 0 minutes entered, asks for
+   * confirmation first rather than saving immediately — a supervisor may
+   * have simply forgotten to enter a value.
+   * @param {React.FormEvent} e
+   */
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setError('');
+    setSuccess('');
+
+    const attendance = buildAttendance();
+    const zeroStudents = students.filter(
+      s => parseMinutes(values[s.project_student_id] ?? 0) === 0
+    );
+
+    if (zeroStudents.length > 0) {
+      const nameNodes = zeroStudents.map((s, i) => (
+        <span key={s.project_student_id}>
+          {i > 0 && '; '}{s.first_name} <strong>{s.surname}</strong>
+        </span>
+      ));
+      setConfirmZero({
+        attendance,
+        message: (
+          <>
+            {zeroStudents.length} student{zeroStudents.length > 1 ? 's have' : ' has'} 0 minutes entered: {nameNodes}. Save anyway, or cancel to check?
+          </>
+        ),
+      });
+      return;
+    }
+
+    await doSave(attendance);
   };
 
   /**
@@ -189,13 +230,24 @@ export function AttendanceEntryPage() {
                       />
                     </td>
                     <td>
-                      <input
-                        type="text"
-                        className="notes-input"
-                        value={notes[s.project_student_id] ?? ''}
-                        onChange={e => handleNoteChange(s.project_student_id, e.target.value)}
-                        placeholder="Reason for absence/partial attendance"
-                      />
+                      {focusedNote === s.project_student_id ? (
+                        <textarea
+                          className="notes-input notes-input--expanded"
+                          autoFocus
+                          rows={3}
+                          value={notes[s.project_student_id] ?? ''}
+                          onChange={e => handleNoteChange(s.project_student_id, e.target.value)}
+                          onBlur={() => setFocusedNote(null)}
+                        />
+                      ) : (
+                        <input
+                          type="text"
+                          className="notes-input"
+                          value={notes[s.project_student_id] ?? ''}
+                          onChange={e => handleNoteChange(s.project_student_id, e.target.value)}
+                          onFocus={() => setFocusedNote(s.project_student_id)}
+                        />
+                      )}
                     </td>
                     <td>
                       {overSession && (
@@ -222,6 +274,15 @@ export function AttendanceEntryPage() {
           <Link to={`/projects/${id}/sessions`} className="btn btn-secondary">Back to Sessions</Link>
         </div>
       </form>
+
+      {confirmZero && (
+        <ConfirmDialog
+          message={confirmZero.message}
+          confirmLabel="Save Anyway"
+          onConfirm={() => { const { attendance } = confirmZero; setConfirmZero(null); doSave(attendance); }}
+          onCancel={() => setConfirmZero(null)}
+        />
+      )}
     </div>
   );
 }

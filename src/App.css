@@ -706,7 +706,8 @@ tfoot td {
   text-align: right;
 }
 
-/* Per-student attendance note */
+/* Per-student attendance note — collapsed to one truncated line until
+   clicked, then swaps to a wrapping textarea so the full note is readable. */
 .notes-input {
   width: 100%;
   min-width: 180px;
@@ -717,10 +718,20 @@ tfoot td {
   border-radius: var(--radius);
   color: var(--colour-text);
   background: var(--colour-surface);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  resize: none;
 }
 .notes-input:focus {
   outline: 2px solid var(--colour-secondary);
   outline-offset: 1px;
+}
+.notes-input--expanded {
+  white-space: pre-wrap;
+  overflow: auto;
+  text-overflow: clip;
+  resize: vertical;
 }
 
 /* --------------------------------------------------------------------------
