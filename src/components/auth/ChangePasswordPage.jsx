@@ -4,6 +4,8 @@
  */
 import { useState } from 'react';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { PasswordInput } from '../shared/PasswordInput.jsx';
+import { scorePasswordStrength } from '../../utils/passwordStrength.js';
 import * as api from '../../api/api.js';
 
 /**
@@ -17,6 +19,7 @@ export function ChangePasswordPage() {
   const [error, setError]       = useState('');
   const [success, setSuccess]   = useState('');
   const [loading, setLoading]   = useState(false);
+  const strength = scorePasswordStrength(next);
 
   // console.log('Rendering ChangePasswordPage', { user });
 
@@ -65,16 +68,24 @@ export function ChangePasswordPage() {
           {success && <div className="alert alert-success">{success}</div>}
           <div className="form-group">
             <label htmlFor="current">Current Password</label>
-            <input id="current" type="password" value={current} onChange={e => setCurrent(e.target.value)} required autoComplete="current-password" />
+            <PasswordInput id="current" value={current} onChange={e => setCurrent(e.target.value)} required autoComplete="current-password" />
           </div>
           <div className="form-group">
             <label htmlFor="new-pass">New Password</label>
-            <input id="new-pass" type="password" value={next} onChange={e => setNext(e.target.value)} required autoComplete="new-password" />
+            <PasswordInput id="new-pass" value={next} onChange={e => setNext(e.target.value)} required autoComplete="new-password" />
             <small className="form-hint">Min 8 characters, one uppercase letter, one digit.</small>
+            {next && (
+              <div className="password-strength">
+                <div className="progress-track">
+                  <div className={`progress-bar ${strength.tier}`} style={{ width: `${strength.percent}%` }}></div>
+                </div>
+                <span className={`password-strength-label ${strength.tier}`}>{strength.label}</span>
+              </div>
+            )}
           </div>
           <div className="form-group">
             <label htmlFor="confirm">Confirm New Password</label>
-            <input id="confirm" type="password" value={confirm} onChange={e => setConfirm(e.target.value)} required autoComplete="new-password" />
+            <PasswordInput id="confirm" value={confirm} onChange={e => setConfirm(e.target.value)} required autoComplete="new-password" />
           </div>
           <button type="submit" className="btn btn-primary btn-block" disabled={loading}>
             {loading ? 'Saving…' : 'Change Password'}

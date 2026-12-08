@@ -1,5 +1,5 @@
 {
-  "apiBase"       : "https://YOUR_DOMAIN/osp-tracker/api",
+  "apiBase"       : "https://YOUR_DOMAIN/api",
   "servername"    : "localhost",
   "dbport"        : 3306,
   "username"      : "YOUR_DB_USER",
@@ -7,5 +7,13 @@
   "dbname"        : "osp_tracker",
   "jwt_secret"    : "REPLACE_WITH_LONG_RANDOM_STRING_MIN_32_CHARS",
   "centre_number" : "54221",
-  "log_enabled"   : true
+  "log_enabled"   : true,
+  "mail_enabled"    : false,
+  "smtp_host"       : "smtp.YOUR_PROVIDER.com",
+  "smtp_port"       : 587,
+  "smtp_encryption" : "tls",
+  "smtp_username"   : "YOUR_SMTP_USERNAME",
+  "smtp_password"   : "YOUR_SMTP_PASSWORD",
+  "smtp_from_email" : "noreply@YOUR_DOMAIN",
+  "smtp_from_name"  : "OSP Hours Tracker"
 }

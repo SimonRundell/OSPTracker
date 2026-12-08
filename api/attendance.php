@@ -36,7 +36,7 @@ switch ($action) {
      *     project_student_id, student_id, candidate_number, cis_ref,
      *     surname, first_name, time_extension_percent, rest_breaks,
      *     total_minutes_allowed, total_minutes_used, minutes_remaining,
-     *     minutes_present, attendance_id
+     *     minutes_present, notes, attendance_id
      *   }
      * }
      * @throws 404  Session not found.
@@ -68,6 +68,7 @@ switch ($action) {
                     sps.total_minutes_used,
                     sps.minutes_remaining,
                     COALESCE(sa.minutes_present, 0) AS minutes_present,
+                    sa.notes AS notes,
                     sa.id AS attendance_id
              FROM osp_project_students ps
              JOIN osp_students s ON s.id = ps.student_id
@@ -98,7 +99,7 @@ switch ($action) {
      *
      * @param  int   $session_id  Primary key of the session.
      * @param  array $attendance  Array of { project_student_id: int,
-     *                            minutes_present: int } objects.
+     *                            minutes_present: int, notes?: string } objects.
      * @return array { message: string, saved: int }  saved = count of records upserted.
      * @throws 400  session_id missing or attendance is not an array.
      * @throws 404  Session not found.
@@ -125,16 +126,17 @@ switch ($action) {
         $mysqli->begin_transaction();
         try {
             $upsert = $mysqli->prepare(
-                "INSERT INTO osp_session_attendance (session_id, project_student_id, minutes_present)
-                 VALUES (?,?,?)
-                 ON DUPLICATE KEY UPDATE minutes_present=VALUES(minutes_present)"
+                "INSERT INTO osp_session_attendance (session_id, project_student_id, minutes_present, notes)
+                 VALUES (?,?,?,?)
+                 ON DUPLICATE KEY UPDATE minutes_present=VALUES(minutes_present), notes=VALUES(notes)"
             );
             $saved = 0;
             foreach ($attendance as $rec) {
                 $psId    = (int)($rec['project_student_id'] ?? 0);
                 $minutes = (int)($rec['minutes_present']    ?? 0);
                 if ($minutes < 0) $minutes = 0;
-                $upsert->bind_param('iii', $sessionId, $psId, $minutes);
+                $notes   = trim(strip_tags($rec['notes']    ?? '')) ?: null;
+                $upsert->bind_param('iiis', $sessionId, $psId, $minutes, $notes);
                 $upsert->execute();
                 $saved++;
             }
@@ -162,7 +164,7 @@ switch ($action) {
      * @return array {
      *   sessions: array[] {
      *     id, session_id, session_number, session_date, start_time, end_time,
-     *     available_minutes, minutes_present
+     *     available_minutes, minutes_present, notes
      *   },
      *   totals: { total_minutes_allowed, total_minutes_used, minutes_remaining }
      * }
@@ -174,7 +176,7 @@ switch ($action) {
             "SELECT sa.id, sa.session_id, se.session_number, se.session_date,
                     se.start_time, se.end_time,
                     TIME_TO_SEC(TIMEDIFF(se.end_time, se.start_time))/60 AS available_minutes,
-                    sa.minutes_present
+                    sa.minutes_present, sa.notes
              FROM osp_session_attendance sa
              JOIN osp_sessions se ON se.id = sa.session_id
              WHERE sa.project_student_id=?

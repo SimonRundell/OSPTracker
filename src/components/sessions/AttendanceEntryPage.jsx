@@ -17,6 +17,7 @@ export function AttendanceEntryPage() {
   const [sessionData, setSessionData] = useState(null);
   const [students, setStudents]       = useState([]);
   const [values, setValues]           = useState({});
+  const [notes, setNotes]             = useState({});
   const [loading, setLoading]         = useState(true);
   const [saving, setSaving]           = useState(false);
   const [error, setError]             = useState('');
@@ -27,11 +28,14 @@ export function AttendanceEntryPage() {
       const data = await api.getAttendanceForSession(token, sessionId);
       setSessionData(data.session);
       setStudents(data.students);
-      const initVals = {};
+      const initVals  = {};
+      const initNotes = {};
       data.students.forEach(s => {
-        initVals[s.project_student_id] = String(s.minutes_present ?? 0);
+        initVals[s.project_student_id]  = String(s.minutes_present ?? 0);
+        initNotes[s.project_student_id] = s.notes ?? '';
       });
       setValues(initVals);
+      setNotes(initNotes);
     } catch {
       setError('Could not load attendance data.');
     } finally {
@@ -65,6 +69,16 @@ export function AttendanceEntryPage() {
   };
 
   /**
+   * Handle input change for a student's note.
+   * @param {number} psId - project_student_id
+   * @param {string} val
+   */
+  const handleNoteChange = (psId, val) => {
+    setNotes(n => ({ ...n, [psId]: val }));
+    setSuccess('');
+  };
+
+  /**
    * Save all attendance records.
    * @param {React.FormEvent} e
    */
@@ -77,6 +91,7 @@ export function AttendanceEntryPage() {
       const attendance = students.map(s => ({
         project_student_id: s.project_student_id,
         minutes_present: parseMinutes(values[s.project_student_id] ?? 0),
+        notes: notes[s.project_student_id] ?? '',
       }));
       await api.saveSessionAttendance(token, parseInt(sessionId), attendance);
       setSuccess('Attendance saved successfully.');
@@ -146,6 +161,7 @@ export function AttendanceEntryPage() {
                 <th>Used to date</th>
                 <th>Remaining</th>
                 <th>Mins This Session</th>
+                <th>Notes</th>
                 <th>Warnings</th>
               </tr>
             </thead>
@@ -173,6 +189,15 @@ export function AttendanceEntryPage() {
                       />
                     </td>
                     <td>
+                      <input
+                        type="text"
+                        className="notes-input"
+                        value={notes[s.project_student_id] ?? ''}
+                        onChange={e => handleNoteChange(s.project_student_id, e.target.value)}
+                        placeholder="Reason for absence/partial attendance"
+                      />
+                    </td>
+                    <td>
                       {overSession && (
                         <span className="warning-text">⚠ Exceeds session time ({availMins} mins)</span>
                       )}
@@ -184,7 +209,7 @@ export function AttendanceEntryPage() {
                 );
               })}
               {students.length === 0 && (
-                <tr><td colSpan={7} className="text-center text-muted">No students for this session.</td></tr>
+                <tr><td colSpan={8} className="text-center text-muted">No students for this session.</td></tr>
               )}
             </tbody>
           </table>

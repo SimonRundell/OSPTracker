@@ -13,6 +13,7 @@ import ChangePasswordPage from './components/auth/ChangePasswordPage.jsx';
 import DashboardPage from './components/dashboard/DashboardPage.jsx';
 import ProjectListPage from './components/projects/ProjectListPage.jsx';
 import ProjectDetailPage from './components/projects/ProjectDetailPage.jsx';
+import StudentProfilePage from './components/students/StudentProfilePage.jsx';
 import SessionListPage from './components/sessions/SessionListPage.jsx';
 import AttendanceEntryPage from './components/sessions/AttendanceEntryPage.jsx';
 import ReportPage from './components/reports/ReportPage.jsx';
@@ -42,6 +43,9 @@ function App() {
           } />
           <Route path="/projects/:id/sessions" element={
             <ProtectedRoute><SessionListPage /></ProtectedRoute>
+          } />
+          <Route path="/students/:id" element={
+            <ProtectedRoute><StudentProfilePage /></ProtectedRoute>
           } />
           <Route path="/projects/:id/sessions/:sessionId/attendance" element={
             <ProtectedRoute><AttendanceEntryPage /></ProtectedRoute>

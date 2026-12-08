@@ -3,6 +3,7 @@
  * @module StudentManager
  */
 import { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { ConfirmDialog } from '../shared/ConfirmDialog.jsx';
 import { BulkImportStudentsModal } from './BulkImportStudentsModal.jsx';
@@ -114,6 +115,7 @@ export function StudentManager() {
                 <td><span className={`badge badge-${parseInt(s.is_active) ? 'active' : 'inactive'}`}>{parseInt(s.is_active) ? 'Active' : 'Inactive'}</span></td>
                 <td>
                   <div className="td-actions">
+                    <Link to={`/students/${s.id}`} className="btn btn-outline btn-sm">Profile</Link>
                     <button className="btn btn-outline btn-sm" onClick={() => openEdit(s)}>Edit</button>
                     {parseInt(s.is_active) && (
                       <button className="btn btn-danger btn-sm" onClick={() => setConfirmDeact(s)}>Deactivate</button>

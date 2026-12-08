@@ -10,6 +10,61 @@ Last updated: 2026-12-08
 
 ## Version History
 
+### 0.3.0 (2026-12-08)
+
+Implemented the remaining four suggested enhancements (skipped Academic
+Year Rollover for now):
+
+- **Email Notifications** — PHPMailer vendored under `api/lib/PHPMailer/`
+  (no Composer), new `api/mailer.php` helper, wired into `staff.php`
+  create/reset_password. New `mail_enabled` + `smtp_*` keys in
+  `api/.config.json` (see Configuration in README).
+- **Audit Log UI** — new `logs.php` `get_recent` action (admin only) +
+  `AuditLogManager` (Admin → Audit Log tab): search, pagination, 2MB
+  read cap to bound memory on the unrotated log file.
+- **Multi-Project Enrolment View** — new `get_profile` action in
+  `students.php` + `StudentProfilePage` (route `/students/:id`): one
+  student's enrolment across every project they're on.
+- **Password Strength Meter** — new `passwordStrength.js` heuristic +
+  live meter on `ChangePasswordPage`. Also added a reusable
+  `PasswordInput` component (show/hide eye toggle) used on that page's
+  three password fields, per the CLAUDE.md password-field convention
+  that wasn't implemented anywhere yet — `LoginPage` still needs it,
+  not done here to keep this change scoped.
+
+**Security incident found and fixed during this work:** `api/config.live.json`
+(live DB password + JWT secret) had been committed to git in `b6a0ec4` —
+`.gitignore`'s `.config.json` pattern didn't match the no-leading-dot
+filename. The repo is public. Untracked the file (`da918fc`) and pushed
+immediately, but **the credentials remain in git history and must be
+treated as compromised** — rotate the live DB password and JWT secret on
+Hostinger regardless of any further history-scrubbing.
+
+### 0.2.0 (2026-12-08)
+
+Implemented four of the enhancements suggested below:
+
+- **JWT token refresh.** New `refresh_token` action in `auth.php` reissues
+  a fresh 8-hour token for the same staff member. `AuthContext` schedules
+  a refresh 30 minutes before the current token's expiry (both on login
+  and on session restore from `localStorage`), so a long supervised
+  session no longer logs staff out mid-entry. If a refresh call fails,
+  the old token is simply left to expire naturally — no change to
+  existing error handling elsewhere.
+- **Per-session notes.** New `notes` column on `osp_session_attendance`
+  (migration `data/migrations/001_add_attendance_notes.sql`) lets a
+  supervisor record a reason for absence/partial attendance against one
+  student's one session. Wired through `get_for_session`,
+  `save_session_attendance` and `get_student_summary` in `attendance.php`,
+  and a new Notes column on `AttendanceEntryPage`.
+- **Student detail drilldown.** New `StudentDetailModal` (Project Detail →
+  History button per student) shows the full session-by-session breakdown
+  and running totals, using the `get_student_summary` action that already
+  existed but had no UI calling it.
+- **Session Edit UI** turned out to already be fully implemented
+  (`SessionFormModal` dual-mode create/edit, Edit button on
+  `SessionListPage`) — the "not yet done" note below was stale; corrected.
+
 ### 0.1.0 (2026-12-08)
 
 - Multi-select student enrolment: `EnrolStudentsModal` rewritten as a
@@ -46,6 +101,22 @@ where keeping the deployment footprint minimal is preferred.
 token refresh), migrating to a library like `firebase/php-jwt` via Composer
 would be the right move. The `jwt_helpers.php` functions can be replaced
 with Composer equivalents without touching any endpoint files.
+
+### PHPMailer Vendored, Not Composer-Installed
+
+Same reasoning as above, applied to email: `api/lib/PHPMailer/src/` holds
+only the three files PHPMailer needs when used without Composer
+(`PHPMailer.php`, `SMTP.php`, `Exception.php`), downloaded directly from
+the GitHub release tag `v7.5.0`, with its `LICENSE` alongside. No
+`composer.json`, no autoloader, no `vendor/`.
+
+**Trade-off:** Upgrading means manually re-downloading those three files
+at a newer tag and re-checking `api/mailer.php` still matches PHPMailer's
+current API (it's a small, stable surface — `isSMTP()`, `addAddress()`,
+`send()` — unlikely to break across minor versions). If the project ever
+does adopt Composer for something else, switching this to
+`composer require phpmailer/phpmailer` and dropping `api/lib/PHPMailer/`
+is a clean one-file swap in `mailer.php`'s `require_once` lines.
 
 ### Single `App.css`
 
@@ -173,15 +244,6 @@ behaviour.
 
 ## Known Limitations
 
-### No Token Refresh
-
-JWTs are issued with an 8-hour lifetime and there is no refresh mechanism.
-A user active near the expiry boundary will be logged out mid-session.
-
-**Fix:** Add a `refresh_token` action to `auth.php` that issues a new
-token if the existing one is valid but within (say) 30 minutes of expiry.
-In `AuthContext`, set a `setTimeout` to call refresh before expiry.
-
 ### No CSRF Protection
 
 The API uses JWT Bearer tokens (not cookies), so traditional CSRF attacks
@@ -192,13 +254,20 @@ allow external origins, review this.
 
 When a staff account is created or a password is reset, the plain
 temporary password is returned in the API response JSON and displayed
-in the UI. It is the admin's responsibility to communicate it securely.
-The password is not logged or stored after hashing.
+in the UI, and (if `mail_enabled` is on and the account has an email
+address) emailed directly via `send_temp_password_email()`. Either way
+it is not logged or stored anywhere after hashing; if email sending
+fails or is disabled, the UI display is the admin's only way to
+communicate it securely.
 
 ### `server.log` Growth
 
 `api/server.log` has no automatic rotation. On a busy server, it will
 grow indefinitely. Use `logrotate` (Linux) or schedule a cleanup task.
+`logs.php`'s `get_recent` action (the Audit Log UI) copes with this by
+reading only the last 2MB per request rather than the whole file, but
+that's a mitigation for one endpoint, not a fix for the underlying
+growth — rotation is still worth doing.
 
 ### Excel Time Columns
 
@@ -224,48 +293,63 @@ at the top of those two cases in `students.php`.
 
 ## Suggested Future Enhancements
 
-### 1. JWT Token Refresh
+### 1. JWT Token Refresh — DONE (2026-12-08)
 
-As noted above — implement `refresh_token` action in `auth.php` and a
-client-side auto-refresh timer in `AuthContext`.
+Implemented as the `refresh_token` action in `auth.php` plus a scheduled
+refresh timer in `AuthContext` (30 minutes before the current token's
+expiry). See Version History above.
 
-### 2. Email Notifications
+### 2. Email Notifications — DONE (2026-12-08)
 
-When a staff account is created or a password is reset, email the
-temporary password directly rather than displaying it in the UI.
-PHP's `mail()` function or a library like PHPMailer would work.
-Store SMTP config in `api/.config.json`.
+Implemented via PHPMailer, vendored directly under `api/lib/PHPMailer/`
+(no Composer, matching the project's hand-rolled-dependencies convention
+— only the three required source files, pinned at v7.5.0). New
+`api/mailer.php` helper `send_temp_password_email()` is called from
+`staff.php`'s `create` and `reset_password` actions. Controlled by the
+`mail_enabled` config flag (false by default) so a dev machine with no
+SMTP configured never attempts to send. The temp password is still
+always returned in the API response and shown in the UI as a fallback —
+email sending failing must never block account creation. See Version
+History above for the full config key list.
 
-### 3. Session Edit UI
+### 3. Session Edit UI — ALREADY DONE (found implemented 2026-12-08)
 
-Currently, sessions can only be deleted and re-created by admins.
-The `sessions.php` `update` action is implemented server-side but there
-is no edit button in the UI. Add an edit button to the session row in
-`SessionListPage` that opens a pre-populated `SessionFormModal`.
+`SessionFormModal` is dual-mode (create/edit) and `SessionListPage` already
+has an Edit button per row for admins. This note was stale.
 
-### 4. Student Detail Drilldown
+### 4. Student Detail Drilldown — DONE (2026-12-08)
 
-The `attendance.php` `get_student_summary` action and the API function
-`getStudentSummary` are implemented but not wired to any UI component.
-A student-detail modal or page on `ProjectDetailPage` would let supervisors
-see an individual student's full session-by-session history.
+Implemented as `StudentDetailModal` (Project Detail → History button per
+enrolled student), using the existing `get_student_summary` action.
 
-### 5. Multi-Project Enrolment View
+### 5. Multi-Project Enrolment View — DONE (2026-12-08)
 
-Currently, a student's involvement across multiple projects is only visible
-project-by-project. A "Student Profile" page showing all projects and
-running totals for a student would be useful for exam officers.
+Implemented as `StudentProfilePage` (route `/students/:id`, linked from
+`StudentManager` → Profile and from `StudentDetailModal`'s footer), backed
+by the new `get_profile` action in `students.php` — a student's own
+record plus every project they're enrolled on, each with its own access
+arrangements and running totals.
 
-### 6. Audit Log UI
+### 6. Audit Log UI — DONE (2026-12-08)
 
-Events are written to `server.log` as plain text. An admin page showing
-a filterable, paginated view of recent log entries would improve
-auditability. This could be a simple PHP script reading the log file.
+Implemented as a new `logs.php` endpoint (`get_recent` action, admin only)
+plus `AuditLogManager` (Admin → Audit Log tab): substring search,
+offset-based pagination, most-recent-first. To bound memory on the
+still-unrotated `server.log` (see Known Limitations), at most the last
+2MB of the file is read per request — `truncated: true` in the response
+signals when older entries were cut off by that cap.
 
-### 7. Password Strength Meter
+### 7. Password Strength Meter — DONE (2026-12-08)
 
-The change-password form validates on submit. A real-time strength meter
-(e.g. using `zxcvbn`) would improve the user experience.
+Implemented as `src/utils/passwordStrength.js` — a simple length/variety
+heuristic (0-5 score), not a real entropy estimate (e.g. zxcvbn), chosen
+to avoid a ~800KB+ dependency in a small internal tool. Live meter shown
+under the new-password field on `ChangePasswordPage`, reusing the
+existing `.progress-track`/`.progress-bar` classes. While in this file,
+also added `PasswordInput` (`src/components/shared/PasswordInput.jsx`) —
+a reusable show/hide toggle (inline SVG eye icon, not emoji, per
+CLAUDE.md) — used for all three password fields on that page, and (as of
+2026-12-08, requested as a follow-up) `LoginPage`'s password field too.
 
 ### 8. Bulk Student Import — DONE (2026-12-08)
 
@@ -292,11 +376,11 @@ re-enrol students. A "Copy Project" feature that creates a new project
 with the same students (but no sessions or attendance) would streamline
 this.
 
-### 11. Per-Session Notes for Students
+### 11. Per-Session Notes for Students — DONE (2026-12-08)
 
-Currently, the `session_attendance` table stores only `minutes_present`.
-Adding an optional `notes` column would allow supervisors to record
-reasons for absences or partial attendance.
+Implemented as a `notes` column on `osp_session_attendance` (migration
+`data/migrations/001_add_attendance_notes.sql`), wired through
+`attendance.php` and a new Notes field on `AttendanceEntryPage`.
 
 ### 12. TypeScript Migration
 
@@ -383,6 +467,14 @@ Before going live:
 - [ ] Default admin password has been changed
 - [ ] HTTPS is configured on the web server
 - [ ] `npm run build` produces no errors
+- [ ] If enabling email: `mail_enabled: true` and real `smtp_*` values are set,
+      and a test staff create/reset confirms `email_sent: true`
+- [ ] `data/migrations/001_add_attendance_notes.sql` has been applied to the
+      live DB (it's self-guarding, safe to run even if already applied)
+- [ ] **Live DB password and `jwt_secret` have been rotated** — both were
+      exposed in git history on a public repo (`api/config.live.json`,
+      commit `b6a0ec4`); untracking the file (commit `da918fc`) does not
+      undo that exposure
 
 `server.log` and `api/.config.json` are already denied to the browser by
 the `<FilesMatch "\.(json|log)$">` block in `api/.htaccess` — confirm it
@@ -395,13 +487,19 @@ made it to the live server (some hosts ignore `.htaccess` unless
 
 If the schema needs to change in future versions:
 
-1. Write a migration SQL file (e.g. `data/migrations/002_add_student_notes.sql`).
+1. Write a migration SQL file (e.g. `data/migrations/002_add_foo.sql`).
 2. Apply it with `mysql -u root -p osp_tracker < data/migrations/002_...sql`.
 3. Update the view definitions in `data/osp_tracker.sql` if views are affected.
 4. Update the corresponding PHP endpoint and React component.
 
 There is no migration framework — migrations are applied manually.
 Keep a numbered sequence and document what each one does.
+
+`001_add_attendance_notes.sql` is the first real example of this pattern —
+it's self-guarding (checks `information_schema` before altering, so it's
+safe to re-run) and was applied to the local dev DB directly; it still
+needs applying to live manually the same way (Adminer/phpMyAdmin import,
+or `mysql` if remote access is ever whitelisted).
 
 ---
 
@@ -415,5 +513,6 @@ Keep a numbered sequence and document what each one does.
 | axios            | 1.x      |
 | xlsx (SheetJS)   | 0.18.x   |
 | vite             | 8.x      |
+| PHPMailer        | v7.5.0 (vendored under `api/lib/PHPMailer/`, not in `package.json`) |
 
 Check `package.json` for exact pinned versions.

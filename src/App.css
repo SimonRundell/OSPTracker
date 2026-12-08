@@ -439,6 +439,52 @@ tfoot td {
 .progress-bar.danger  { background: var(--colour-danger);  }
 
 /* --------------------------------------------------------------------------
+   Password input (show/hide toggle) and strength meter
+   -------------------------------------------------------------------------- */
+.password-input-wrapper {
+  position: relative;
+  display: flex;
+}
+
+.password-input-wrapper input {
+  flex: 1;
+  padding-right: 44px;
+}
+
+.password-toggle {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 44px;
+  min-width: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: var(--colour-text-muted);
+}
+.password-toggle:hover { color: var(--colour-text); }
+.password-toggle:focus-visible {
+  outline: 2px solid var(--colour-secondary);
+  outline-offset: -2px;
+}
+.password-toggle svg { width: 20px; height: 20px; }
+
+.password-strength { margin-top: 6px; }
+
+.password-strength-label {
+  font-size: 0.78rem;
+  display: block;
+  margin-top: 4px;
+}
+.password-strength-label.danger  { color: var(--colour-danger); }
+.password-strength-label.accent  { color: #784212; }
+.password-strength-label.success { color: #1e8449; }
+
+/* --------------------------------------------------------------------------
    Badges
    -------------------------------------------------------------------------- */
 .badge {
@@ -658,6 +704,23 @@ tfoot td {
 .minutes-input {
   width: 90px;
   text-align: right;
+}
+
+/* Per-student attendance note */
+.notes-input {
+  width: 100%;
+  min-width: 180px;
+  font-family: var(--font-main);
+  font-size: 0.88rem;
+  padding: 10px 8px;
+  border: 1.5px solid var(--colour-border);
+  border-radius: var(--radius);
+  color: var(--colour-text);
+  background: var(--colour-surface);
+}
+.notes-input:focus {
+  outline: 2px solid var(--colour-secondary);
+  outline-offset: 1px;
 }
 
 /* --------------------------------------------------------------------------

@@ -18,6 +18,7 @@ export function StaffManager() {
   const [showForm, setShowForm]   = useState(false);
   const [editing, setEditing]     = useState(null);
   const [tempPass, setTempPass]   = useState(null);
+  const [emailSent, setEmailSent] = useState(false);
   const [confirmDeact, setConfirmDeact] = useState(null);
 
   const blankForm = { username:'', email:'', first_name:'', last_name:'', role:'staff' };
@@ -36,8 +37,8 @@ export function StaffManager() {
 
   useEffect(() => { loadStaff(); }, [loadStaff]);
 
-  const openCreate = () => { setEditing(null); setForm(blankForm); setTempPass(null); setError(''); setShowForm(true); };
-  const openEdit   = (s) => { setEditing(s); setForm({ id: s.id, email: s.email, first_name: s.first_name, last_name: s.last_name, role: s.role, is_active: s.is_active }); setTempPass(null); setError(''); setShowForm(true); };
+  const openCreate = () => { setEditing(null); setForm(blankForm); setTempPass(null); setEmailSent(false); setError(''); setShowForm(true); };
+  const openEdit   = (s) => { setEditing(s); setForm({ id: s.id, email: s.email, first_name: s.first_name, last_name: s.last_name, role: s.role, is_active: s.is_active }); setTempPass(null); setEmailSent(false); setError(''); setShowForm(true); };
 
   /**
    * Submit create or update form.
@@ -53,6 +54,7 @@ export function StaffManager() {
       } else {
         const result = await api.createStaff(token, form);
         setTempPass(result.temp_password);
+        setEmailSent(result.email_sent);
         setForm(blankForm);
       }
       loadStaff();
@@ -69,6 +71,7 @@ export function StaffManager() {
     try {
       const result = await api.resetStaffPassword(token, id);
       setTempPass(result.temp_password);
+      setEmailSent(result.email_sent);
     } catch (err) {
       setError(err.response?.data?.message || 'Could not reset password.');
     }
@@ -101,6 +104,9 @@ export function StaffManager() {
       {tempPass && (
         <div className="alert alert-success">
           Temporary password: <strong>{tempPass}</strong> — communicate this to the staff member securely.
+          {emailSent
+            ? ' An email with this password has also been sent to them directly.'
+            : ' No email was sent (either no address on file, or email sending is disabled) — you must communicate it yourself.'}
         </div>
       )}
 

@@ -2,7 +2,7 @@
 /**
  * OSP Hours Tracker - Authentication endpoint.
  *
- * Handles login and password change for all staff members.
+ * Handles login, password change and token refresh for all staff members.
  * The 'login' action is public; all other actions require a valid Bearer JWT
  * in the Authorization header.
  *
@@ -149,6 +149,35 @@ switch ($action) {
 
         log_info("Password changed for staff_id=$staffId");
         send_response(['message' => 'Password changed successfully.']);
+        break;
+
+    // -------------------------------------------------------------------------
+    /**
+     * @action      refresh_token
+     * @access      Any authenticated staff member with a still-valid token.
+     * @description Reissues a fresh JWT with a new 8-hour expiry for the same
+     *              staff member, carrying over role and must_change_password
+     *              unchanged. The client calls this shortly before the current
+     *              token's expiry so a long-running supervised session doesn't
+     *              get logged out mid-entry. Must be called with the existing,
+     *              not-yet-expired token — require_auth() rejects an already
+     *              expired one with 401, at which point the user must log in
+     *              again normally.
+     *
+     * @return array { token: string }  Freshly signed JWT, same claims, new exp.
+     */
+    case 'refresh_token':
+        $jwtPayload = require_auth($config);
+
+        $exp   = time() + (8 * 3600);
+        $token = jwt_encode([
+            'sub'                  => $jwtPayload['sub'],
+            'role'                 => $jwtPayload['role'],
+            'must_change_password' => $jwtPayload['must_change_password'],
+            'exp'                  => $exp,
+        ], $config['jwt_secret']);
+
+        send_response(['token' => $token]);
         break;
 
     // -------------------------------------------------------------------------

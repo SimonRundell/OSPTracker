@@ -8,6 +8,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { LoadingSpinner } from '../shared/LoadingSpinner.jsx';
 import { ConfirmDialog } from '../shared/ConfirmDialog.jsx';
 import { EnrolStudentsModal } from './EnrolStudentsModal.jsx';
+import { StudentDetailModal } from './StudentDetailModal.jsx';
 import * as api from '../../api/api.js';
 
 /**
@@ -22,6 +23,7 @@ export function ProjectDetailPage() {
   const [error, setError]           = useState('');
   const [showEnrol, setShowEnrol]   = useState(false);
   const [editingPs, setEditingPs]   = useState(null);
+  const [viewingStudent, setViewingStudent] = useState(null);
   const [confirmUnenrol, setConfirmUnenrol] = useState(null);
 
   const loadData = useCallback(async () => {
@@ -154,6 +156,7 @@ export function ProjectDetailPage() {
               <th>Used (mins)</th>
               <th>Remaining</th>
               <th>% Used</th>
+              <th>History</th>
               {user?.role === 'admin' && <th>Actions</th>}
             </tr>
           </thead>
@@ -178,6 +181,9 @@ export function ProjectDetailPage() {
                     </div>
                     {pct}%
                   </td>
+                  <td>
+                    <button className="btn btn-outline btn-sm" onClick={() => setViewingStudent(s)}>History</button>
+                  </td>
                   {user?.role === 'admin' && (
                     <td>
                       <div className="td-actions">
@@ -190,7 +196,7 @@ export function ProjectDetailPage() {
               );
             })}
             {students.length === 0 && (
-              <tr><td colSpan={user?.role === 'admin' ? 10 : 9} className="text-center text-muted">No students enrolled.</td></tr>
+              <tr><td colSpan={user?.role === 'admin' ? 11 : 10} className="text-center text-muted">No students enrolled.</td></tr>
             )}
           </tbody>
         </table>
@@ -240,6 +246,13 @@ export function ProjectDetailPage() {
             </form>
           </div>
         </div>
+      )}
+
+      {viewingStudent && (
+        <StudentDetailModal
+          student={viewingStudent}
+          onClose={() => setViewingStudent(null)}
+        />
       )}
 
       {confirmUnenrol && (

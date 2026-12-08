@@ -13,6 +13,7 @@
 require_once __DIR__ . '/cors.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/jwt_helpers.php';
+require_once __DIR__ . '/mailer.php';
 
 $jwtPayload = require_auth($config);
 $action     = $data['action'] ?? '';
@@ -82,7 +83,9 @@ switch ($action) {
      * @param  string      $first_name  Staff member's first name. Required.
      * @param  string      $last_name   Staff member's last name. Required.
      * @param  string      $role        'admin' or 'staff' (defaults to 'staff').
-     * @return array { id: int, temp_password: string, message: string }
+     * @return array { id: int, temp_password: string, email_sent: bool, message: string }
+     *   email_sent is true only if an email address was given AND
+     *   mail_enabled is on in config AND sending succeeded.
      * @throws 400  If username, first_name, or last_name are missing.
      * @throws 403  If caller is not an admin.
      * @throws 409  If username already exists.
@@ -116,7 +119,13 @@ switch ($action) {
         $stmt->close();
 
         log_info("Staff created: id=$newId username=$username by staff_id={$jwtPayload['sub']}");
-        send_response(['id' => $newId, 'temp_password' => $tempPass, 'message' => 'Staff member created.']);
+        $emailSent = send_temp_password_email($config, $email ?? '', "$firstName $lastName", $tempPass, 'created');
+        send_response([
+            'id'            => $newId,
+            'temp_password' => $tempPass,
+            'email_sent'    => $emailSent,
+            'message'       => 'Staff member created.',
+        ]);
         break;
 
     /**
@@ -162,12 +171,23 @@ switch ($action) {
      *              securely to the staff member.
      *
      * @param  int $id  Primary key of the staff member whose password to reset.
-     * @return array { temp_password: string, message: string }
+     * @return array { temp_password: string, email_sent: bool, message: string }
+     *   email_sent is true only if the staff member has an email address AND
+     *   mail_enabled is on in config AND sending succeeded.
      * @throws 403  If caller is not an admin.
+     * @throws 404  If no staff member exists with the given id.
      */
     case 'reset_password':
         require_admin($jwtPayload);
-        $id      = (int)($data['id'] ?? 0);
+        $id = (int)($data['id'] ?? 0);
+
+        $lookup = $mysqli->prepare("SELECT email, first_name, last_name FROM osp_staff WHERE id=?");
+        $lookup->bind_param('i', $id);
+        $lookup->execute();
+        $target = $lookup->get_result()->fetch_assoc();
+        $lookup->close();
+        if (!$target) send_response('Staff member not found.', 404);
+
         $tmpPass = generate_temp_password(12);
         $hash    = password_hash($tmpPass, PASSWORD_BCRYPT, ['cost' => 12]);
         $stmt    = $mysqli->prepare(
@@ -177,7 +197,10 @@ switch ($action) {
         $stmt->execute();
         $stmt->close();
         log_info("Password reset for staff_id=$id by admin {$jwtPayload['sub']}");
-        send_response(['temp_password' => $tmpPass, 'message' => 'Password reset.']);
+        $emailSent = send_temp_password_email(
+            $config, $target['email'] ?? '', "{$target['first_name']} {$target['last_name']}", $tmpPass, 'reset'
+        );
+        send_response(['temp_password' => $tmpPass, 'email_sent' => $emailSent, 'message' => 'Password reset.']);
         break;
 
     /**

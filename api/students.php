@@ -1,7 +1,7 @@
 <?php
 /**
  * OSP Hours Tracker - Students endpoint.
- * Actions: get_all, get_one, get_for_project, create, update, bulk_import, deactivate
+ * Actions: get_all, get_one, get_for_project, get_profile, create, update, bulk_import, deactivate
  *
  * @package OSPTracker
  * @author  OSP Tracker Development Team
@@ -93,6 +93,58 @@ switch ($action) {
         while ($row = $result->fetch_assoc()) $rows[] = $row;
         $stmt->close();
         send_response($rows);
+        break;
+
+    /**
+     * @action      get_profile
+     * @access      Any authenticated staff member.
+     * @description Returns a student's own record plus every project they are
+     *              enrolled on (across all projects, not just one), each with
+     *              its own access arrangements and running totals. Used for
+     *              the Student Profile view so an exam officer can see a
+     *              student's full picture without navigating project by
+     *              project.
+     *
+     * @param  int $student_id  Primary key of the student.
+     * @return array {
+     *   student: { id, candidate_number, cis_ref, surname, first_name, is_active },
+     *   projects: array[] { project_student_id, project_id, project_name,
+     *     year, project_is_active, time_extension_percent, rest_breaks, notes,
+     *     total_minutes_allowed, total_minutes_used, minutes_remaining }
+     * }
+     * @throws 404  No student with that id.
+     */
+    case 'get_profile':
+        $studentId = (int)($data['student_id'] ?? 0);
+
+        $stmt = $mysqli->prepare(
+            "SELECT id, candidate_number, cis_ref, surname, first_name, is_active
+             FROM osp_students WHERE id=?"
+        );
+        $stmt->bind_param('i', $studentId);
+        $stmt->execute();
+        $student = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+        if (!$student) send_response('Student not found.', 404);
+
+        $projStmt = $mysqli->prepare(
+            "SELECT sps.project_student_id, sps.project_id, sps.project_name, sps.year,
+                    p.is_active AS project_is_active,
+                    sps.time_extension_percent, sps.rest_breaks, sps.notes,
+                    sps.total_minutes_allowed, sps.total_minutes_used, sps.minutes_remaining
+             FROM osp_student_project_summary sps
+             JOIN osp_projects p ON p.id = sps.project_id
+             WHERE sps.student_id = ?
+             ORDER BY sps.year DESC, sps.project_name"
+        );
+        $projStmt->bind_param('i', $studentId);
+        $projStmt->execute();
+        $result   = $projStmt->get_result();
+        $projects = [];
+        while ($row = $result->fetch_assoc()) $projects[] = $row;
+        $projStmt->close();
+
+        send_response(['student' => $student, 'projects' => $projects]);
         break;
 
     /**

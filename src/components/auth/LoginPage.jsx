@@ -4,6 +4,7 @@
  */
 import { useState } from 'react';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { PasswordInput } from '../shared/PasswordInput.jsx';
 
 /**
  * Login page component.
@@ -53,9 +54,8 @@ export function LoginPage() {
           </div>
           <div className="form-group">
             <label htmlFor="password">Password</label>
-            <input
+            <PasswordInput
               id="password"
-              type="password"
               value={password}
               onChange={e => setPassword(e.target.value)}
               required

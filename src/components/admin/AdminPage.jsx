@@ -6,8 +6,9 @@ import { useState } from 'react';
 import { StaffManager } from './StaffManager.jsx';
 import { StudentManager } from './StudentManager.jsx';
 import { ProjectManager } from './ProjectManager.jsx';
+import { AuditLogManager } from './AuditLogManager.jsx';
 
-const TABS = ['Staff', 'Students', 'Projects'];
+const TABS = ['Staff', 'Students', 'Projects', 'Audit Log'];
 
 /**
  * Tabbed admin container.
@@ -36,6 +37,7 @@ export function AdminPage() {
       {activeTab === 'Staff'    && <StaffManager />}
       {activeTab === 'Students' && <StudentManager />}
       {activeTab === 'Projects' && <ProjectManager />}
+      {activeTab === 'Audit Log' && <AuditLogManager />}
     </div>
   );
 }

@@ -12,7 +12,7 @@ International](https://creativecommons.org/licenses/by-nc-sa/4.0/) — share
 and adapt with credit, non-commercial use only, adaptations carry the same
 licence.
 
-**Version:** 0.1.0
+**Version:** 0.3.0
 
 ---
 
@@ -81,7 +81,8 @@ osp-tracker/
 ├── .env.example                Template for .env.development.local — no secrets
 │
 ├── data/
-│   └── osp_tracker.sql         Full DB schema (tables + views) — gitignored folder
+│   ├── osp_tracker.sql         Full DB schema (tables + views) — gitignored folder
+│   └── migrations/             Numbered schema migrations (see Database Migration Notes)
 │
 ├── public/
 │   ├── favicon.png
@@ -102,21 +103,27 @@ osp-tracker/
 │   │   └── api.js              All Axios calls (one export per action)
 │   │
 │   └── components/
-│       ├── shared/             NavBar, Footer, ProtectedRoute, LoadingSpinner, ConfirmDialog
+│       ├── shared/             NavBar, Footer, ProtectedRoute, LoadingSpinner, ConfirmDialog, PasswordInput
 │       ├── auth/                LoginPage, ChangePasswordPage
 │       ├── dashboard/          DashboardPage
-│       ├── admin/              AdminPage, StaffManager, StudentManager, BulkImportStudentsModal, ProjectManager
-│       ├── projects/           ProjectListPage, ProjectDetailPage, EnrolStudentsModal
+│       ├── admin/              AdminPage, StaffManager, StudentManager, BulkImportStudentsModal, ProjectManager, AuditLogManager
+│       ├── projects/           ProjectListPage, ProjectDetailPage, EnrolStudentsModal, StudentDetailModal
+│       ├── students/           StudentProfilePage
 │       ├── sessions/           SessionListPage, SessionFormModal, AttendanceEntryPage
 │       └── reports/            ReportPage, ExportButtons
+│   │
+│   └── utils/
+│       └── passwordStrength.js Length/variety password-strength heuristic (no external library)
 │
 └── api/                        PHP backend (served by Apache)
-    ├── .config.json            DB credentials & JWT secret — DO NOT COMMIT
+    ├── .config.json            DB credentials, JWT secret, SMTP settings — DO NOT COMMIT
     ├── .config.example.json    Template for .config.json — no secrets
     ├── config.php              Frontend config endpoint (safe subset)
     ├── cors.php                CORS headers + OPTIONS preflight — required first
     ├── db.php                  Config load, DB connection, send_response()/log_info() — required second
     ├── jwt_helpers.php         JWT encode/decode (no Composer)
+    ├── mailer.php              send_temp_password_email() via PHPMailer
+    ├── lib/PHPMailer/          Vendored PHPMailer v7.5.0 (no Composer) — src/ + LICENSE
     ├── setup_admin.php         One-time admin seed — DELETE after use
     ├── auth.php
     ├── staff.php
@@ -124,7 +131,8 @@ osp-tracker/
     ├── projects.php
     ├── sessions.php
     ├── attendance.php
-    └── reports.php
+    ├── reports.php
+    └── logs.php                Audit log viewer (admin only)
 ```
 
 ---
@@ -152,7 +160,7 @@ with other projects on the same host without name collisions.
 | `osp_students`           | Student records with candidate number (mandatory)    |
 | `osp_project_students`   | Enrolment junction; stores per-student access flags  |
 | `osp_sessions`           | Supervised working periods (class or individual)     |
-| `osp_session_attendance` | Minutes present per student per session              |
+| `osp_session_attendance` | Minutes present (and an optional note) per student per session |
 
 ### Views
 
@@ -188,7 +196,15 @@ available_minutes     = TIME_TO_SEC(TIMEDIFF(end_time, start_time)) / 60
   "dbname"        : "osp_tracker",
   "jwt_secret"    : "REPLACE_WITH_LONG_RANDOM_STRING_MIN_32_CHARS",
   "centre_number" : "54221",
-  "log_enabled"   : true
+  "log_enabled"   : true,
+  "mail_enabled"    : false,
+  "smtp_host"       : "smtp.YOUR_PROVIDER.com",
+  "smtp_port"       : 587,
+  "smtp_encryption" : "tls",
+  "smtp_username"   : "YOUR_SMTP_USERNAME",
+  "smtp_password"   : "YOUR_SMTP_PASSWORD",
+  "smtp_from_email" : "noreply@YOUR_DOMAIN",
+  "smtp_from_name"  : "OSP Hours Tracker"
 }
 ```
 
@@ -205,6 +221,24 @@ Generate a strong JWT secret:
 ```bash
 openssl rand -base64 48
 ```
+
+### Email (SMTP) — optional
+
+When a staff account is created or a password is reset, the temporary
+password is always shown in the UI; it's also emailed directly if
+`mail_enabled` is `true` AND the account has an email address AND
+sending succeeds. `mail_enabled` defaults to `false`, so a dev machine
+with no SMTP configured never attempts to send and fail on every
+create/reset.
+
+- `smtp_encryption` is `"tls"` (STARTTLS, most common — e.g. port 587) or
+  `"ssl"` (implicit TLS — e.g. port 465).
+- `smtp_from_email` falls back to `smtp_username` if left blank.
+- Sent via PHPMailer, vendored under `api/lib/PHPMailer/` (no Composer —
+  see Dependency Versions). A send failure is logged to `server.log` and
+  never blocks account creation or password reset — the API response
+  always includes `email_sent: true|false` so the UI can tell the admin
+  whether they still need to communicate the password themselves.
 
 ### Dev-only frontend override: `.env.development.local`
 
@@ -364,7 +398,14 @@ Only that student appears on the attendance form.
   login (`id, username, first_name, last_name`), persisted in `localStorage`
   as `osp_staff` so profile fields survive a page refresh.
 - All API calls attach `Authorization: Bearer <token>`.
-- HTTP 401 response: client clears localStorage and redirects to `/login`.
+- **Proactive refresh:** `AuthContext` schedules a call to the
+  `refresh_token` action 30 minutes before the current token's expiry
+  (on login and on session restore from `localStorage`), so a long
+  supervised session doesn't get logged out mid-entry. If the refresh
+  call fails, the old token is simply left to expire naturally.
+- There is no global 401 interceptor — a request with an invalid/expired
+  token surfaces as a normal error state on whichever component made the
+  call (same pattern as any other API error).
 - `must_change_password === 1` forces redirect to `/change-password`
   before any other route is accessible.
 
@@ -381,6 +422,7 @@ Errors return `{ "message": "..." }` with an appropriate HTTP status code.
 |-------------------|----------|------------------------------------------|
 | `login`           | None     | Authenticate; returns JWT + staff object |
 | `change_password` | Any role | Change current user's password           |
+| `refresh_token`   | Any role | Reissue a fresh 8-hour JWT for the current session |
 
 ### `staff.php`
 
@@ -388,9 +430,9 @@ Errors return `{ "message": "..." }` with an appropriate HTTP status code.
 |------------------|-------|---------------------------------------|
 | `get_all`        | Any   | List all staff                        |
 | `get_one`        | Any   | Get one staff member by id            |
-| `create`         | Admin | Create account; returns temp password. Email is optional and not unique — allows the same address on both an admin and a staff account. |
+| `create`         | Admin | Create account; returns `{ id, temp_password, email_sent }`. Email is optional and not unique — allows the same address on both an admin and a staff account. Also emails the temp password if `mail_enabled` and an address is on file. |
 | `update`         | Admin | Update editable fields                |
-| `reset_password` | Admin | Generate new temp password            |
+| `reset_password` | Admin | Generate new temp password; returns `{ temp_password, email_sent }` (same email behaviour as `create`) |
 | `delete`         | Admin | Soft-deactivate (is_active = 0)       |
 
 ### `students.php`
@@ -400,6 +442,7 @@ Errors return `{ "message": "..." }` with an appropriate HTTP status code.
 | `get_all`         | Any   | List active students              |
 | `get_one`         | Any   | Get one student by id             |
 | `get_for_project` | Any   | Enrolled students + time totals   |
+| `get_profile`     | Any   | One student's own record + every project they're enrolled on, each with its own access arrangements and totals |
 | `create`          | Any   | Create student record             |
 | `update`          | Any   | Update student details            |
 | `bulk_import`     | Any   | Create up to 1000 students in one call (from a parsed CSV/Excel file); existing candidate numbers are skipped, not overwritten |
@@ -434,8 +477,8 @@ Errors return `{ "message": "..." }` with an appropriate HTTP status code.
 | Action                    | Auth | Description                           |
 |---------------------------|------|---------------------------------------|
 | `get_for_session`         | Any  | Students + current minutes_present; also returns session date/type/times |
-| `save_session_attendance` | Any  | Upsert all attendance for a session   |
-| `get_student_summary`     | Any  | Per-session breakdown for one student |
+| `save_session_attendance` | Any  | Upsert all attendance (and per-student notes) for a session |
+| `get_student_summary`     | Any  | Per-session breakdown (incl. notes) and running totals for one student |
 
 ### `reports.php`
 
@@ -443,6 +486,12 @@ Errors return `{ "message": "..." }` with an appropriate HTTP status code.
 |------------------------|-------|------------------------------------------|
 | `project_overview`     | Any   | Full report dataset                      |
 | `all_projects_summary` | Admin | Aggregated stats for all active projects |
+
+### `logs.php`
+
+| Action       | Auth  | Description                                           |
+|--------------|-------|--------------------------------------------------------|
+| `get_recent` | Admin | Recent `server.log` entries, most recent first — substring `search`, offset/limit pagination, capped to the log's last 2MB (`truncated: true` if cut off) |
 
 ---
 
@@ -465,6 +514,7 @@ loaded on mount via the functions exported from `src/api/api.js`.
 /projects/:id/sessions/:sessionId/attendance   Auth
 /reports/:projectId                            Auth
 /admin                                         Admin only
+/students/:id                                  Auth
 /                                              -> redirect to /dashboard
 ```
 
@@ -472,19 +522,23 @@ loaded on mount via the functions exported from `src/api/api.js`.
 
 | Component             | Responsibility                                             |
 |-----------------------|------------------------------------------------------------|
-| `AuthContext`         | JWT lifecycle: login, logout, restore session on mount     |
+| `AuthContext`         | JWT lifecycle: login, logout, scheduled token refresh, restore session on mount |
 | `ProtectedRoute`      | Redirect to /login or /dashboard based on auth and role    |
 | `NavBar`              | Fixed top bar with nav links and logout                    |
+| `PasswordInput`       | Password field with a show/hide eye-icon toggle (44x44 touch target) |
 | `DashboardPage`       | Project cards                                              |
-| `AdminPage`           | Tabbed shell: Staff / Students / Projects                  |
-| `StaffManager`        | Staff CRUD + password reset                                |
-| `StudentManager`      | Student CRUD + deactivate                                  |
+| `AdminPage`           | Tabbed shell: Staff / Students / Projects / Audit Log      |
+| `StaffManager`        | Staff CRUD + password reset (with email-sent status)       |
+| `StudentManager`      | Student CRUD + deactivate + link to Student Profile        |
 | `BulkImportStudentsModal` | Parse a CSV/Excel file (SheetJS) client-side, preview rows, submit to `bulk_import` |
 | `ProjectManager`      | Project CRUD + activate/deactivate toggle                  |
+| `AuditLogManager`     | Searchable, paginated `server.log` viewer (admin only)      |
 | `ProjectDetailPage`   | Project info + enrolled students + enrolment management    |
 | `SessionListPage`     | Session table; footer shows scheduled and remaining unscheduled time |
 | `SessionFormModal`    | Create or edit a session (type/student locked after creation) |
-| `AttendanceEntryPage` | Per-student minutes entry with live over-time warnings     |
+| `AttendanceEntryPage` | Per-student minutes + notes entry with live over-time warnings |
+| `StudentDetailModal`  | One student's full session-by-session history and running totals (Project Detail → History) |
+| `StudentProfilePage`  | One student's enrolment across every project they're on (`/students/:id`) |
 | `ReportPage`          | Print-ready report: Summary / Session Log / Student Table  |
 | `ExportButtons`       | CSV download, Excel workbook (SheetJS), print trigger      |
 

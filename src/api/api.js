@@ -39,6 +39,12 @@ export const login          = (username, password)          => apiPost('auth', {
 /** Change the current user's password. Requires valid token. */
 export const changePassword = (token, current, next)        => apiPost('auth', { action: 'change_password', current_password: current, new_password: next }, token);
 
+/**
+ * Reissue a fresh JWT (new 8-hour expiry) for the current session.
+ * Call shortly before the existing token expires. Returns { token }.
+ */
+export const refreshToken   = (token)                        => apiPost('auth', { action: 'refresh_token' }, token);
+
 // ---------------------------------------------------------------------------
 // Staff  (write actions require admin role)
 // ---------------------------------------------------------------------------
@@ -50,7 +56,10 @@ export const getAllStaff        = (token)       => apiPost('staff', { action: 'g
 export const getOneStaff        = (token, id)   => apiPost('staff', { action: 'get_one', id }, token);
 
 /**
- * Create a new staff account. Returns { id, temp_password }.
+ * Create a new staff account. Returns { id, temp_password, email_sent }.
+ * email_sent is true only if an email address was given, mail_enabled is on
+ * in config, and sending succeeded — the temp_password is always returned
+ * regardless, as a fallback the admin can communicate manually.
  * @param {object} data - { username, email, first_name, last_name, role }
  */
 export const createStaff        = (token, data) => apiPost('staff', { action: 'create', ...data }, token);
@@ -61,7 +70,7 @@ export const createStaff        = (token, data) => apiPost('staff', { action: 'c
  */
 export const updateStaff        = (token, data) => apiPost('staff', { action: 'update', ...data }, token);
 
-/** Reset a staff member's password. Returns { temp_password }. */
+/** Reset a staff member's password. Returns { temp_password, email_sent } (see createStaff for email_sent semantics). */
 export const resetStaffPassword = (token, id)   => apiPost('staff', { action: 'reset_password', id }, token);
 
 /** Soft-deactivate a staff member (is_active = 0). */
@@ -97,6 +106,13 @@ export const updateStudent          = (token, data)      => apiPost('students', 
 
 /** Soft-deactivate a student (admin only). */
 export const deactivateStudent      = (token, id)        => apiPost('students', { action: 'deactivate', id }, token);
+
+/**
+ * Return a student's own record plus every project they're enrolled on
+ * (across all projects), each with its own access arrangements and totals.
+ * @param {number} student_id
+ */
+export const getStudentProfile      = (token, student_id) => apiPost('students', { action: 'get_profile', student_id }, token);
 
 /**
  * Bulk-create students in one call (e.g. from a parsed CSV/Excel file).
@@ -201,7 +217,7 @@ export const getAttendanceForSession = (token, session_id)              => apiPo
 /**
  * Upsert attendance records for a session (all students in one call).
  * @param {number} session_id
- * @param {{ project_student_id: number, minutes_present: number }[]} attendance
+ * @param {{ project_student_id: number, minutes_present: number, notes?: string }[]} attendance
  */
 export const saveSessionAttendance   = (token, session_id, attendance)  => apiPost('attendance', { action: 'save_session_attendance', session_id, attendance }, token);
 
@@ -210,6 +226,19 @@ export const saveSessionAttendance   = (token, session_id, attendance)  => apiPo
  * @param {number} project_student_id
  */
 export const getStudentSummary       = (token, project_student_id)      => apiPost('attendance', { action: 'get_student_summary', project_student_id }, token);
+
+// ---------------------------------------------------------------------------
+// Audit Log  (admin only)
+// ---------------------------------------------------------------------------
+
+/**
+ * Return recent server.log entries, most recent first.
+ * @param {string} token
+ * @param {{ search?: string, limit?: number, offset?: number }} [opts]
+ * @returns {Promise<{ entries: { timestamp: string, message: string }[], total: number, truncated: boolean }>}
+ */
+export const getRecentLogs = (token, { search = '', limit = 50, offset = 0 } = {}) =>
+  apiPost('logs', { action: 'get_recent', search, limit, offset }, token);
 
 // ---------------------------------------------------------------------------
 // Reports
