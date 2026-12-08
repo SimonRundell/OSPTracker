@@ -3,8 +3,33 @@
 Notes for future maintainers covering design decisions, known limitations,
 and planned improvements.
 
-Author: Simon Rundell, Exeter College / CodeMonkey Design Ltd.
-Last updated: 2026-04-01
+Author: Simon Rundell, Exeter College 
+Last updated: 2026-12-08
+
+---
+
+## Version History
+
+### 0.1.0 (2026-12-08)
+
+- Multi-select student enrolment: `EnrolStudentsModal` rewritten as a
+  checkbox table with per-row access arrangements (time extension, rest
+  breaks, notes); backed by the new `bulk_enrol_students` action in
+  `projects.php`.
+- Fixed `attendance.php` `get_for_session` omitting `session_date` and
+  `session_type` from its session query, leaving those fields blank on
+  the Attendance Entry page.
+- Fixed `public/.htaccess` carrying a stale `/osp-tracker/` subfolder
+  `RewriteBase` left over from an earlier deployment layout; the app is
+  deployed at the domain root (`vite.config.js` `base: '/'`), so the old
+  rewrite target 404'd on every hard refresh of a deep route in
+  production. Rewritten to the generic root-deploy fallback pattern.
+- Fixed a foreign-key drop-order bug in `data/xfer.sql` (children must be
+  dropped before parents regardless of `foreign_key_checks`), which
+  blocked importing transfer data on live.
+- Fixed a PHP 8.0-only `str_starts_with()` call and a stray `.env.local`
+  leaking `localhost:8080` into the production bundle (see incidents
+  below).
 
 ---
 
@@ -46,6 +71,103 @@ works well at this scale.
 **Trade-off:** Not idiomatic REST. If you want to expose the API to
 third-party consumers or build a mobile app, converting to a REST or
 GraphQL API would be preferable.
+
+### Frontend Config Fetch is Same-Origin by Default
+
+`src/config.js` fetches `api/config.php` using a path relative to the
+frontend's own origin (`import.meta.env.BASE_URL`), not an absolute URL.
+This works with zero configuration once the built app and `api/` are
+served from the same host:port, which is the case in production and on a
+single-port local stack (e.g. Laragon on `localhost:80`).
+
+It breaks on a dev machine that splits the frontend (`vite dev`, e.g.
+`:5173`) and the PHP backend (e.g. Apache on `:8080`) across two ports:
+Vite finds `api/config.php` on disk and serves it as a static file (raw
+PHP source) instead of proxying it to PHP for execution, so `getConfig()`
+fails to parse JSON and nothing past the login screen works — regardless
+of whether the DB credentials or admin password are correct.
+
+**Fix:** `VITE_API_BASE` in `.env.development.local` (see README →
+Configuration) overrides the relative lookup with an absolute URL straight
+to the PHP webserver. Unset on any machine where frontend and `api/` share
+an origin.
+
+### Incident: 500 from `auth.php` on live — `str_starts_with()` needs PHP 8.0+ (2026-12-08)
+
+`jwt_helpers.php`'s `require_auth()` used `str_starts_with($auth, 'Bearer ')`,
+a PHP 8.0+ function. The public `login` action never calls `require_auth()`
+so login worked fine, but every other action (including `change_password`,
+hit immediately after a forced-password-change login) called it and fatally
+errored with a blank HTTP 500 on any host running PHP < 8.0 — Hostinger's
+shared hosting lets you pick the PHP version per site, and this one wasn't
+set to 8.0+.
+
+**Fix:** replaced it with `substr($auth, 0, 7) !== 'Bearer '`, which works
+on PHP 7.x and 8.x alike. Keep `/api` PHP 7.4-compatible going forward
+unless the live site's PHP version is confirmed 8.0+ — grep for
+`str_starts_with|str_contains|str_ends_with|\?->|readonly |enum |match\(`
+before relying on newer syntax.
+
+### Incident: `localhost:8080` leaked into the live production bundle (2026-12-08)
+
+The dev override above was originally placed in a file named `.env.local`,
+not `.env.development.local`. Vite loads `.env.local` in **every** mode,
+including `vite build` for production — only `.env.development.local` is
+scoped to dev. A production build run on this dev machine while
+`.env.local` was present baked `http://localhost:8080/api` straight into
+`dist/assets/index-*.js`, and that build was deployed to Hostinger,
+breaking the live site (it was calling back to a dev machine's localhost).
+
+**Fix:** renamed `.env.local` → `.env.development.local`, confirmed via
+`grep -rl "localhost:8080" dist` that a fresh `npm run build` no longer
+contains it, and redeployed. **Always grep a production `dist/` build for
+`localhost` before deploying it**, as a cheap safety net against this
+exact class of mistake recurring (any future stray `.env.local`,
+`.config.json` override, etc.).
+
+### Incident: hard refresh 404'd on live — stale `/osp-tracker/` subfolder path in `.htaccess` (2026-12-08)
+
+`public/.htaccess` still had `RewriteBase /osp-tracker/` and rewrote
+unmatched requests to `/osp-tracker/index.html`, left over from an earlier
+deployment layout. The app has been deployed at the domain root since
+(`vite.config.js` `base: '/'`, `apiBase` with no subfolder), so on live
+Hostinger, refreshing any client-side route (e.g. `/projects/5`) hit the
+old rewrite target, which didn't exist at the root, and 404'd instead of
+falling back to `index.html`.
+
+**Fix:** rewritten to the generic pattern — resolve real files/directories
+as-is, fall back everything else to `index.html` with no hardcoded path
+prefix. Matches the root `.htaccess` pattern used across other Exeter
+College projects. `dist/` must be rebuilt (`npm run build`) and
+re-uploaded whole for the fix to take effect; the old `dist/.htaccess` on
+disk doesn't update itself.
+
+### Incident: Attendance Entry page showed blank Date/Type (2026-12-08)
+
+`attendance.php`'s `get_for_session` query only selected `project_id,
+start_time, end_time` from `osp_sessions`, omitting `session_date` and
+`session_type`. The frontend (`AttendanceEntryPage.jsx`) reads both to
+populate the info panel, so they rendered as empty.
+
+**Fix:** added both columns to the `SELECT`. No frontend change needed —
+it was already reading the right field names, just never receiving them.
+
+### Licence Footer and `CMFloatAd`
+
+`src/components/shared/Footer.jsx` renders the CC BY-NC-SA 4.0 precis and
+badge (`public/CC_BY_NC_SA.png`); `src/cmFloatAd.jsx` is a self-contained
+branding banner dropped in unmodified from other Exeter College projects
+(it injects its own `<style>` tag — see the comment in that file before
+editing it). Both are mounted once in `App.jsx`, outside `<Routes>`, so
+they show on every page including the login screen.
+
+### `dbport` in `api/.config.json`
+
+`api/db.php` passes `$config['dbport'] ?? 3306` as mysqli's 5th
+constructor argument. Added because a local dev stack may run MySQL/MariaDB
+on a non-default port (Hostinger and Dreamhost both use the standard 3306,
+so this is a no-op there). Optional — omit it to get the old default
+behaviour.
 
 ---
 
@@ -145,34 +267,45 @@ auditability. This could be a simple PHP script reading the log file.
 The change-password form validates on submit. A real-time strength meter
 (e.g. using `zxcvbn`) would improve the user experience.
 
-### 8. Bulk Student Import
+### 8. Bulk Student Import — DONE (2026-12-08)
 
-Importing students from a CSV file (candidate number, CIS ref, surname,
-first name) would save time when setting up a new academic year. Add a
-file upload to `StudentManager` and a new `bulk_import` action to
-`students.php`.
+Implemented as the `bulk_import` action in `students.php` plus
+`BulkImportStudentsModal` (Admin → Students → Bulk Import). Takes a
+CSV/Excel file (parsed client-side with SheetJS — candidate_number,
+cis_ref, surname, first_name, header names matched case-insensitively),
+previews rows before submitting, and reports per-row results. Existing
+candidate numbers are skipped, never overwritten; capped at 1000 rows per
+call.
 
-### 9. Academic Year Rollover
+### 9. Multi-Select Student Enrolment — DONE (2026-12-08)
+
+Implemented as the `bulk_enrol_students` action in `projects.php` plus a
+rewritten `EnrolStudentsModal` (Project Detail → Enrol Students). Shows a
+checkbox table of all unenrolled students with per-row access arrangements
+(time extension, rest breaks, notes) set inline, select-all, and a results
+screen after submission.
+
+### 10. Academic Year Rollover
 
 At the start of each year, admins need to create new projects and
 re-enrol students. A "Copy Project" feature that creates a new project
 with the same students (but no sessions or attendance) would streamline
 this.
 
-### 10. Per-Session Notes for Students
+### 11. Per-Session Notes for Students
 
 Currently, the `session_attendance` table stores only `minutes_present`.
 Adding an optional `notes` column would allow supervisors to record
 reasons for absences or partial attendance.
 
-### 11. TypeScript Migration
+### 12. TypeScript Migration
 
 The project is plain JavaScript. If the team grows or the codebase
 expands significantly, migrating to TypeScript would improve IDE support,
 catch type errors at compile time, and make the API layer's data shapes
 self-documenting. The migration path with Vite is straightforward.
 
-### 12. Automated Testing
+### 13. Automated Testing
 
 No tests currently exist. Priorities for test coverage:
 
@@ -182,18 +315,18 @@ No tests currently exist. Priorities for test coverage:
   expiry and restoration; `AttendanceEntryPage` warning logic; export
   functions in `ExportButtons`.
 
-### 13. Nginx Support
+### 14. Nginx Support
 
 The application ships with an Apache `.htaccess` rewrite rule. An Nginx
 equivalent config block would be:
 
 ```nginx
-location /osp-tracker/ {
-    try_files $uri $uri/ /osp-tracker/index.html;
+location / {
+    try_files $uri $uri/ /index.html;
 }
 ```
 
-### 14. Dark Mode
+### 15. Dark Mode
 
 The CSS custom properties in `:root` make adding a dark theme
 straightforward. Add a `[data-theme="dark"]` attribute variant to
@@ -212,7 +345,16 @@ persisted to `localStorage`.
 - Every endpoint file calls `require_auth($config)` at the top (except
   the `login` action in `auth.php` which handles it case-by-case).
 - `send_response()` exits — do not put code after it expecting it to run.
-- Keep `setup.php` unchanged except for the `log_info()` function.
+- Every endpoint starts with `require_once __DIR__ . '/cors.php';` then
+  `require_once __DIR__ . '/db.php';` (CORS headers, then config/DB/helpers).
+  This replaces the old `setup.php` bootstrap so the CORS layer is reusable
+  and matches the shared `cors.php` convention used across other projects.
+  Nothing requires `api/setup.php` any more — it's dead code kept on disk
+  only because this assistant's tooling was blocked from deleting it;
+  delete it by hand along with `api/test.php` (a stray debug script with a
+  hardcoded password hash, unrelated to the app).
+- Tables and views are prefixed `osp_` (e.g. `osp_staff`, `osp_sessions`)
+  so the database can be shared with other projects without name clashes.
 
 ### JavaScript / JSX
 
@@ -240,23 +382,12 @@ Before going live:
 - [ ] `setup_admin.php` has been deleted from the server
 - [ ] Default admin password has been changed
 - [ ] HTTPS is configured on the web server
-- [ ] `server.log` is excluded from web-accessible paths (it is in `api/`,
-      which should not serve `.log` files publicly — add to Apache config
-      or `.htaccess` if needed)
-- [ ] `api/.config.json` is not web-accessible (Apache will serve it as
-      text by default; either deny access in `.htaccess` or move it
-      outside the document root)
 - [ ] `npm run build` produces no errors
 
-### Protect `api/.config.json` from Web Access
-
-Add to `api/.htaccess` (create this file if it does not exist):
-
-```apache
-<FilesMatch "\.json$">
-  Require all denied
-</FilesMatch>
-```
+`server.log` and `api/.config.json` are already denied to the browser by
+the `<FilesMatch "\.(json|log)$">` block in `api/.htaccess` — confirm it
+made it to the live server (some hosts ignore `.htaccess` unless
+`AllowOverride` is enabled for that directory).
 
 ---
 
@@ -264,9 +395,9 @@ Add to `api/.htaccess` (create this file if it does not exist):
 
 If the schema needs to change in future versions:
 
-1. Write a migration SQL file (e.g. `migrations/002_add_student_notes.sql`).
-2. Apply it with `mysql -u root -p osp_tracker < migrations/002_...sql`.
-3. Update the view definitions in `osp_tracker.sql` if views are affected.
+1. Write a migration SQL file (e.g. `data/migrations/002_add_student_notes.sql`).
+2. Apply it with `mysql -u root -p osp_tracker < data/migrations/002_...sql`.
+3. Update the view definitions in `data/osp_tracker.sql` if views are affected.
 4. Update the corresponding PHP endpoint and React component.
 
 There is no migration framework — migrations are applied manually.

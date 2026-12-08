@@ -72,7 +72,7 @@ function require_auth(array $config): array
         }
         $auth = $normalized['authorization'] ?? '';
     }
-    if (!str_starts_with($auth, 'Bearer ')) {
+    if (substr($auth, 0, 7) !== 'Bearer ') {
         send_response('Unauthorised', 401);
     }
     $token   = substr($auth, 7);

@@ -2,3 +2,8 @@
   RewriteEngine On
   RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 </IfModule>
+
+# Never serve the config file or the server log to the browser.
+<FilesMatch "\.(json|log)$">
+  Require all denied
+</FilesMatch>

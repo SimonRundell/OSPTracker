@@ -9,13 +9,14 @@
  * All requests must POST a JSON body: { "action": "<name>", ...params }
  *
  * @package  OSPTracker
- * @author   Simon Rundell, Exeter College / CodeMonkey Design Ltd.
+ * @author   Simon Rundell, Exeter College
  * @version  1.0
  * @see      jwt_helpers.php  JWT encoding/decoding utilities.
  */
 
-require_once 'setup.php';
-require_once 'jwt_helpers.php';
+require_once __DIR__ . '/cors.php';
+require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/jwt_helpers.php';
 
 $action = $data['action'] ?? '';
 
@@ -54,7 +55,7 @@ switch ($action) {
         $stmt = $mysqli->prepare(
             "SELECT id, username, email, first_name, last_name, role,
                     password_hash, must_change_password, is_active
-             FROM staff WHERE username = ? LIMIT 1"
+             FROM osp_staff WHERE username = ? LIMIT 1"
         );
         $stmt->bind_param('s', $username);
         $stmt->execute();
@@ -68,7 +69,7 @@ switch ($action) {
         }
 
         // Update last_login
-        $upd = $mysqli->prepare("UPDATE staff SET last_login = NOW() WHERE id = ?");
+        $upd = $mysqli->prepare("UPDATE osp_staff SET last_login = NOW() WHERE id = ?");
         $upd->bind_param('i', $staff['id']);
         $upd->execute();
         $upd->close();
@@ -128,7 +129,7 @@ switch ($action) {
             send_response('New password must be at least 8 characters with one uppercase letter and one digit.', 400);
         }
 
-        $stmt = $mysqli->prepare("SELECT password_hash FROM staff WHERE id = ?");
+        $stmt = $mysqli->prepare("SELECT password_hash FROM osp_staff WHERE id = ?");
         $stmt->bind_param('i', $staffId);
         $stmt->execute();
         $row = $stmt->get_result()->fetch_assoc();
@@ -140,7 +141,7 @@ switch ($action) {
 
         $newHash = password_hash($newPassword, PASSWORD_BCRYPT, ['cost' => 12]);
         $upd     = $mysqli->prepare(
-            "UPDATE staff SET password_hash = ?, must_change_password = 0 WHERE id = ?"
+            "UPDATE osp_staff SET password_hash = ?, must_change_password = 0 WHERE id = ?"
         );
         $upd->bind_param('si', $newHash, $staffId);
         $upd->execute();

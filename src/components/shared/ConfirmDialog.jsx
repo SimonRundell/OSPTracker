@@ -10,8 +10,10 @@ export function ConfirmDialog({ message, onConfirm, onCancel, confirmLabel = 'Co
   return (
     <div className="modal-overlay">
       <div className="modal-box">
-        <p className="modal-message">{message}</p>
-        <div className="modal-actions">
+        <div className="modal-body">
+          <p className="modal-message">{message}</p>
+        </div>
+        <div className="modal-footer">
           <button className="btn btn-danger" onClick={onConfirm}>{confirmLabel}</button>
           <button className="btn btn-secondary" onClick={onCancel}>Cancel</button>
         </div>

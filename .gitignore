@@ -29,4 +29,9 @@ data
 api/.config.json
 api/server.log
 
+# Data backups
+data/xfer.sql
+data/*.csv
+
+
 

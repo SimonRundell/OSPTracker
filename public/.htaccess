@@ -1,8 +1,17 @@
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteBase /osp-tracker/
-  RewriteRule ^index\.html$ - [L]
-  RewriteCond %{REQUEST_FILENAME} !-f
-  RewriteCond %{REQUEST_FILENAME} !-d
-  RewriteRule . /osp-tracker/index.html [L]
+
+  # Let real files/directories (including /api/*) resolve normally.
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # Everything else falls back to index.html so React Router can handle
+  # client-side routes (e.g. a hard refresh on /projects/5).
+  RewriteRule ^ index.html [L]
 </IfModule>
+
+# .config.json is only ever read by api/*.php server-side; never serve it.
+<FilesMatch "\.config\.json$">
+  Require all denied
+</FilesMatch>

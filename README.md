@@ -5,7 +5,14 @@ Open-Supervised Projects (OSPs) — timed examination tasks typically
 30 hours in total.
 
 Replaces a manual Excel spreadsheet used by teaching staff at
-Exeter College. Built by Simon Rundell, CodeMonkey Design Ltd.
+Exeter College. Built by Simon Rundell, Exeter College.
+
+Released under [Creative Commons Attribution-NonCommercial-ShareAlike 4.0
+International](https://creativecommons.org/licenses/by-nc-sa/4.0/) — share
+and adapt with credit, non-commercial use only, adaptations carry the same
+licence.
+
+**Version:** 0.1.0
 
 ---
 
@@ -68,18 +75,25 @@ attendance entry.
 ```
 osp-tracker/
 ├── index.html                  SPA entry point
-├── vite.config.js              Vite config (base: /osp-tracker/)
+├── vite.config.js              Vite config
 ├── package.json
+├── .env.development.local      Dev-only VITE_API_BASE override — gitignored
+├── .env.example                Template for .env.development.local — no secrets
+│
+├── data/
+│   └── osp_tracker.sql         Full DB schema (tables + views) — gitignored folder
 │
 ├── public/
-│   ├── favicon.ico
-│   └── .htaccess               Apache SPA rewrite rules
+│   ├── favicon.png
+│   ├── CC_BY_NC_SA.png         Creative Commons licence badge
+│   └── .htaccess               Apache SPA rewrite rules + denies .config.json
 │
 ├── src/
 │   ├── main.jsx                React entry point
-│   ├── App.jsx                 Router + AuthProvider layout
+│   ├── App.jsx                 Router + AuthProvider layout + Footer + CMFloatAd
 │   ├── App.css                 All styles (single file, light theme)
-│   ├── config.js               Loads config from api/config.php
+│   ├── config.js               Loads config from api/config.php (or VITE_API_BASE override)
+│   ├── cmFloatAd.jsx           Self-contained branding banner (shared across projects)
 │   │
 │   ├── context/
 │   │   └── AuthContext.jsx     JWT auth state + login/logout
@@ -88,18 +102,20 @@ osp-tracker/
 │   │   └── api.js              All Axios calls (one export per action)
 │   │
 │   └── components/
-│       ├── shared/             NavBar, ProtectedRoute, LoadingSpinner, ConfirmDialog
-│       ├── auth/               LoginPage, ChangePasswordPage
+│       ├── shared/             NavBar, Footer, ProtectedRoute, LoadingSpinner, ConfirmDialog
+│       ├── auth/                LoginPage, ChangePasswordPage
 │       ├── dashboard/          DashboardPage
-│       ├── admin/              AdminPage, StaffManager, StudentManager, ProjectManager
+│       ├── admin/              AdminPage, StaffManager, StudentManager, BulkImportStudentsModal, ProjectManager
 │       ├── projects/           ProjectListPage, ProjectDetailPage, EnrolStudentsModal
 │       ├── sessions/           SessionListPage, SessionFormModal, AttendanceEntryPage
 │       └── reports/            ReportPage, ExportButtons
 │
 └── api/                        PHP backend (served by Apache)
     ├── .config.json            DB credentials & JWT secret — DO NOT COMMIT
-  ├── config.php              Frontend config endpoint (safe subset)
-    ├── setup.php               Bootstrap (CORS, DB connection, helpers)
+    ├── .config.example.json    Template for .config.json — no secrets
+    ├── config.php              Frontend config endpoint (safe subset)
+    ├── cors.php                CORS headers + OPTIONS preflight — required first
+    ├── db.php                  Config load, DB connection, send_response()/log_info() — required second
     ├── jwt_helpers.php         JWT encode/decode (no Composer)
     ├── setup_admin.php         One-time admin seed — DELETE after use
     ├── auth.php
@@ -115,198 +131,35 @@ osp-tracker/
 
 ## Database
 
-Save the following sql definitions to a file `osp_tracker.sql`:
-
-```sql
-SET NAMES utf8mb4;
-SET FOREIGN_KEY_CHECKS = 0;
-
--- Staff login accounts
-DROP TABLE IF EXISTS `staff`;
-CREATE TABLE `staff` (
-  `id`                   int NOT NULL AUTO_INCREMENT,
-  `username`             varchar(50)  NOT NULL,
-  `email`                varchar(100) NULL DEFAULT NULL,
-  `password_hash`        varchar(255) NOT NULL,
-  `first_name`           varchar(50)  NOT NULL,
-  `last_name`            varchar(50)  NOT NULL,
-  `role`                 enum('admin','staff') NOT NULL DEFAULT 'staff',
-  `must_change_password` tinyint(1) NOT NULL DEFAULT 1,
-  `is_active`            tinyint(1) NOT NULL DEFAULT 1,
-  `last_login`           datetime NULL DEFAULT NULL,
-  `created_at`           datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at`           datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`),
-  UNIQUE INDEX `uq_staff_username` (`username`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- OSP projects
-DROP TABLE IF EXISTS `projects`;
-CREATE TABLE `projects` (
-  `id`             int NOT NULL AUTO_INCREMENT,
-  `name`           varchar(150) NOT NULL,
-  `description`    text NULL,
-  `year`           year NOT NULL,
-  `centre_number`  varchar(20) NOT NULL DEFAULT '54221',
-  `base_hours`     decimal(6,2) NOT NULL DEFAULT 30.00,
-  `start_date`     date NULL DEFAULT NULL,
-  `end_date`       date NULL DEFAULT NULL,
-  `created_by`     int NOT NULL,
-  `is_active`      tinyint(1) NOT NULL DEFAULT 1,
-  `created_at`     datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at`     datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`),
-  CONSTRAINT `fk_project_creator` FOREIGN KEY (`created_by`) REFERENCES `staff` (`id`)
-    ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- Student master records
-DROP TABLE IF EXISTS `students`;
-CREATE TABLE `students` (
-  `id`               int NOT NULL AUTO_INCREMENT,
-  `candidate_number` varchar(30) NOT NULL,
-  `cis_ref`          varchar(30) NULL DEFAULT NULL,
-  `surname`          varchar(60) NOT NULL,
-  `first_name`       varchar(60) NOT NULL,
-  `is_active`        tinyint(1) NOT NULL DEFAULT 1,
-  `created_at`       datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at`       datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`),
-  UNIQUE INDEX `uq_candidate_number` (`candidate_number`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- Enrolment junction: students on projects with access arrangements
-DROP TABLE IF EXISTS `project_students`;
-CREATE TABLE `project_students` (
-  `id`                     int NOT NULL AUTO_INCREMENT,
-  `project_id`             int NOT NULL,
-  `student_id`             int NOT NULL,
-  `time_extension_percent` tinyint NOT NULL DEFAULT 0 COMMENT '0, 10, 20 or 25',
-  `rest_breaks`            tinyint(1) NOT NULL DEFAULT 0,
-  `notes`                  text NULL,
-  `created_at`             datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at`             datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`),
-  UNIQUE INDEX `uq_project_student` (`project_id`, `student_id`),
-  CONSTRAINT `fk_ps_project` FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`)
-    ON DELETE CASCADE ON UPDATE CASCADE,
-  CONSTRAINT `fk_ps_student` FOREIGN KEY (`student_id`) REFERENCES `students` (`id`)
-    ON DELETE CASCADE ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- Supervised working sessions (class or individual)
-DROP TABLE IF EXISTS `sessions`;
-CREATE TABLE `sessions` (
-  `id`             int NOT NULL AUTO_INCREMENT,
-  `project_id`     int NOT NULL,
-  `session_number` int NOT NULL,
-  `session_date`   date NOT NULL,
-  `start_time`     time NOT NULL,
-  `end_time`       time NOT NULL,
-  `supervisor_id`  int NOT NULL,
-  `session_type`   enum('class','individual') NOT NULL DEFAULT 'class',
-  `notes`          text NULL,
-  `created_at`     datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at`     datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`),
-  UNIQUE INDEX `uq_project_session_number` (`project_id`, `session_number`),
-  CONSTRAINT `fk_session_project`    FOREIGN KEY (`project_id`)    REFERENCES `projects` (`id`)
-    ON DELETE CASCADE ON UPDATE CASCADE,
-  CONSTRAINT `fk_session_supervisor` FOREIGN KEY (`supervisor_id`) REFERENCES `staff` (`id`)
-    ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- Minutes present per student per session
-DROP TABLE IF EXISTS `session_attendance`;
-CREATE TABLE `session_attendance` (
-  `id`                  int NOT NULL AUTO_INCREMENT,
-  `session_id`          int NOT NULL,
-  `project_student_id`  int NOT NULL,
-  `minutes_present`     int NOT NULL DEFAULT 0
-    COMMENT 'Actual minutes the student worked in this session',
-  `created_at`          datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  `updated_at`          datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`),
-  UNIQUE INDEX `uq_session_student` (`session_id`, `project_student_id`),
-  CONSTRAINT `fk_att_session` FOREIGN KEY (`session_id`)         REFERENCES `sessions`         (`id`)
-    ON DELETE CASCADE ON UPDATE CASCADE,
-  CONSTRAINT `fk_att_ps`      FOREIGN KEY (`project_student_id`) REFERENCES `project_students` (`id`)
-    ON DELETE CASCADE ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
--- View: sessions with calculated available_minutes and supervisor name
-DROP VIEW IF EXISTS `session_summary`;
-CREATE VIEW `session_summary` AS
-  SELECT se.id                                                        AS session_id,
-         se.project_id,
-         p.name                                                       AS project_name,
-         se.session_number,
-         se.session_date,
-         se.start_time,
-         se.end_time,
-         (TIME_TO_SEC(TIMEDIFF(se.end_time, se.start_time)) / 60)    AS available_minutes,
-         se.session_type,
-         se.supervisor_id,
-         CONCAT(st.first_name, ' ', st.last_name)                    AS supervisor_name,
-         se.notes
-  FROM   sessions se
-  JOIN   projects p  ON p.id  = se.project_id
-  JOIN   staff    st ON st.id = se.supervisor_id;
-
--- View: running totals (allowed / used / remaining) per student per project
-DROP VIEW IF EXISTS `student_project_summary`;
-CREATE VIEW `student_project_summary` AS
-  SELECT ps.id                                                                    AS project_student_id,
-         p.id                                                                     AS project_id,
-         p.name                                                                   AS project_name,
-         p.centre_number,
-         p.year,
-         s.id                                                                     AS student_id,
-         s.candidate_number,
-         s.cis_ref,
-         s.surname,
-         s.first_name,
-         ps.time_extension_percent,
-         ps.rest_breaks,
-         ps.notes,
-         ROUND(p.base_hours * 60 * (1 + ps.time_extension_percent / 100), 0)     AS total_minutes_allowed,
-         COALESCE(SUM(sa.minutes_present), 0)                                     AS total_minutes_used,
-         ROUND(p.base_hours * 60 * (1 + ps.time_extension_percent / 100), 0)
-           - COALESCE(SUM(sa.minutes_present), 0)                                 AS minutes_remaining
-  FROM       project_students ps
-  JOIN       projects          p  ON p.id  = ps.project_id
-  JOIN       students          s  ON s.id  = ps.student_id
-  LEFT JOIN  session_attendance sa ON sa.project_student_id = ps.id
-  GROUP BY   ps.id, p.id, p.name, p.centre_number, p.year,
-             s.id, s.candidate_number, s.cis_ref, s.surname, s.first_name,
-             ps.time_extension_percent, ps.rest_breaks, ps.notes, p.base_hours;
-
-SET FOREIGN_KEY_CHECKS = 1;
-```
-
-Run `osp_tracker.sql` to create the `osp_tracker` database and all tables:
+The full schema lives in [`data/osp_tracker.sql`](data/osp_tracker.sql)
+(the `data/` folder is gitignored — keep your own copy outside version
+control). Create the database and load it with:
 
 ```bash
-mysql -u root -p < osp_tracker.sql
+mysql -u root -p -e "CREATE DATABASE osp_tracker CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+mysql -u root -p osp_tracker < data/osp_tracker.sql
 ```
+
+All tables and views use an `osp_` prefix so the database can be shared
+with other projects on the same host without name collisions.
 
 ### Tables
 
-| Table                | Purpose                                              |
-|----------------------|------------------------------------------------------|
-| `staff`              | Login accounts (admin / staff roles)                 |
-| `projects`           | OSP tasks — base hours, centre number, year          |
-| `students`           | Student records with candidate number (mandatory)    |
-| `project_students`   | Enrolment junction; stores per-student access flags  |
-| `sessions`           | Supervised working periods (class or individual)     |
-| `session_attendance` | Minutes present per student per session              |
+| Table                    | Purpose                                              |
+|--------------------------|-------------------------------------------------------|
+| `osp_staff`              | Login accounts (admin / staff roles)                 |
+| `osp_projects`           | OSP tasks — base hours, centre number, year          |
+| `osp_students`           | Student records with candidate number (mandatory)    |
+| `osp_project_students`   | Enrolment junction; stores per-student access flags  |
+| `osp_sessions`           | Supervised working periods (class or individual)     |
+| `osp_session_attendance` | Minutes present per student per session              |
 
 ### Views
 
-| View                       | Purpose                                              |
-|----------------------------|------------------------------------------------------|
-| `student_project_summary`  | Running totals (allowed / used / remaining) per student per project |
-| `session_summary`          | Sessions with calculated available_minutes and supervisor name |
+| View                           | Purpose                                              |
+|--------------------------------|-------------------------------------------------------|
+| `osp_student_project_summary`  | Running totals (allowed / used / remaining) per student per project |
+| `osp_session_summary`          | Sessions with calculated available_minutes and supervisor name |
 
 ### Key Derived Values
 
@@ -327,8 +180,9 @@ available_minutes     = TIME_TO_SEC(TIMEDIFF(end_time, start_time)) / 60
 
 ```json
 {
-  "apiBase"       : "https://YOUR_DOMAIN/osp-tracker/api",
+  "apiBase"       : "https://YOUR_DOMAIN/api",
   "servername"    : "localhost",
+  "dbport"        : 3306,
   "username"      : "YOUR_DB_USER",
   "password"      : "YOUR_DB_PASSWORD",
   "dbname"        : "osp_tracker",
@@ -338,15 +192,43 @@ available_minutes     = TIME_TO_SEC(TIMEDIFF(end_time, start_time)) / 60
 }
 ```
 
-**Never commit this file.** It is listed in `.gitignore`.
+Copy `api/.config.example.json` to `api/.config.json` and fill in real values.
+**Never commit `api/.config.json`.** It is listed in `.gitignore`.
 
-The frontend reads the safe settings via `api/config.php`.
+`dbport` is optional and defaults to `3306` — only set it if your local
+MySQL/MariaDB instance runs on a non-default port.
+
+The frontend reads the safe settings (`apiBase`) via `api/config.php`.
 
 Generate a strong JWT secret:
 
 ```bash
 openssl rand -base64 48
 ```
+
+### Dev-only frontend override: `.env.development.local`
+
+`config.js` fetches `api/config.php` using a path relative to the frontend's
+own origin. That only resolves correctly when the frontend and `api/` are
+served from the same host:port — true in production, but **not** when
+running `vite dev` on its own port (e.g. `:5173`) against a separate PHP
+webserver (e.g. Apache on `:8080`): Vite would serve `config.php` as a
+static file instead of executing it.
+
+If your local stack splits those two ports, copy `.env.example` to
+**`.env.development.local`** (not `.env.local`) and point it at your PHP
+webserver:
+
+```
+VITE_API_BASE=http://localhost:8080/api
+```
+
+The `.development.` part matters: Vite loads `.env.local` in *every* mode,
+including `vite build`, which would bake this dev-only URL straight into
+the production bundle. `.env.development.local` only loads for `vite dev`,
+never for a production build. Both are gitignored via the `*.local`
+pattern. Leave it unset (or delete it) when the frontend and `api/` are
+served from the same origin.
 
 ---
 
@@ -369,17 +251,19 @@ openssl rand -base64 48
 
 2. **Create the database:**
    ```bash
-   mysql -u root -p < osp_tracker.sql
+   mysql -u root -p -e "CREATE DATABASE osp_tracker CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+   mysql -u root -p osp_tracker < data/osp_tracker.sql
    ```
 
 3. **Configure the app** — create and edit `api/.config.json`
   with your database credentials, API base URL, and a strong JWT secret.
 
-5. **Create the admin user** — browse to:
+4. **Create the admin user** — browse to:
    ```
-   https://yourdomain.example/osp-tracker/api/setup_admin.php
+   https://yourdomain.example/api/setup_admin.php
    ```
-   Then **immediately delete** `api/setup_admin.php` from the server.
+   (adjust the path if deployed in a subfolder). Then **immediately
+   delete** `api/setup_admin.php` from the server.
 
 6. **Build the frontend:**
    ```bash
@@ -431,8 +315,23 @@ client-side as a UX safeguard.
 ### Set Up a New Project
 
 1. **Admin > Admin panel > Projects tab** — create project, set base hours.
-2. **Projects > [Project] > Detail** — click **Enrol Student** per student,
-   setting `time_extension_percent` (0/10/20/25) and `rest_breaks` flag.
+2. **Projects > [Project] > Detail** — click **Enrol Students** to open a
+   checkbox list of all unenrolled students; tick as many as needed and
+   set each one's access arrangements (time extension, rest breaks,
+   notes) inline before submitting them all in one call.
+
+### Bulk Import Students
+
+1. **Admin > Admin panel > Students tab > Bulk Import**.
+2. Click **Download Template CSV** for a correctly-headed example, or use
+   your own CSV/Excel file with a header row naming the columns
+   `candidate_number`, `cis_ref` (optional), `surname`, `first_name`.
+   Column order doesn't matter and extra columns are ignored.
+3. Choose the file — the first 10 parsed rows are previewed, with missing
+   required fields flagged, before anything is sent to the server.
+4. Click **Import**. Each row is created independently: a candidate number
+   that already exists is skipped (never overwritten), and the result
+   screen lists every skipped or failed row with a reason.
 
 ### Record a Class Session
 
@@ -503,6 +402,7 @@ Errors return `{ "message": "..." }` with an appropriate HTTP status code.
 | `get_for_project` | Any   | Enrolled students + time totals   |
 | `create`          | Any   | Create student record             |
 | `update`          | Any   | Update student details            |
+| `bulk_import`     | Any   | Create up to 1000 students in one call (from a parsed CSV/Excel file); existing candidate numbers are skipped, not overwritten |
 | `deactivate`      | Admin | Soft-deactivate                   |
 
 ### `projects.php`
@@ -514,6 +414,7 @@ Errors return `{ "message": "..." }` with an appropriate HTTP status code.
 | `create`           | Admin | Create project                        |
 | `update`           | Admin | Update including is_active toggle     |
 | `enrol_student`    | Admin | Enrol student with access arrangements|
+| `bulk_enrol_students` | Admin | Enrol multiple students in one call, each with their own access arrangements |
 | `unenrol_student`  | Admin | Remove student (confirm if data)      |
 | `update_enrolment` | Admin | Change access arrangements            |
 
@@ -532,7 +433,7 @@ Errors return `{ "message": "..." }` with an appropriate HTTP status code.
 
 | Action                    | Auth | Description                           |
 |---------------------------|------|---------------------------------------|
-| `get_for_session`         | Any  | Students + current minutes_present    |
+| `get_for_session`         | Any  | Students + current minutes_present; also returns session date/type/times |
 | `save_session_attendance` | Any  | Upsert all attendance for a session   |
 | `get_student_summary`     | Any  | Per-session breakdown for one student |
 
@@ -578,6 +479,7 @@ loaded on mount via the functions exported from `src/api/api.js`.
 | `AdminPage`           | Tabbed shell: Staff / Students / Projects                  |
 | `StaffManager`        | Staff CRUD + password reset                                |
 | `StudentManager`      | Student CRUD + deactivate                                  |
+| `BulkImportStudentsModal` | Parse a CSV/Excel file (SheetJS) client-side, preview rows, submit to `bulk_import` |
 | `ProjectManager`      | Project CRUD + activate/deactivate toggle                  |
 | `ProjectDetailPage`   | Project info + enrolled students + enrolment management    |
 | `SessionListPage`     | Session table; footer shows scheduled and remaining unscheduled time |
@@ -648,23 +550,38 @@ component-level CSS files, no inline styles in components.
 npm run build
 ```
 
-Output is in `dist/`. Deploy its contents to the `/osp-tracker/` subfolder
-on your web server (adjust `vite.config.js` base if needed).
+Output is in `dist/`. Deploy its contents to your web server's document
+root (the app is configured for a root deployment — `vite.config.js`
+`base: '/'`; adjust it, and the `.htaccess` rewrite target below, if
+deploying into a subfolder instead).
 
 ### Apache
 
-Enable `mod_rewrite`. Copy `public/.htaccess` into the deployment folder:
+Enable `mod_rewrite`. `public/.htaccess` (copied into `dist/` by the build)
+handles the SPA rewrite and denies browser access to `.config.json`:
 
 ```apache
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteBase /osp-tracker/
-  RewriteRule ^index\.html$ - [L]
-  RewriteCond %{REQUEST_FILENAME} !-f
-  RewriteCond %{REQUEST_FILENAME} !-d
-  RewriteRule . /osp-tracker/index.html [L]
+
+  # Let real files/directories (including /api/*) resolve normally.
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+
+  # Everything else falls back to index.html so React Router can handle
+  # client-side routes (e.g. a hard refresh on /projects/5).
+  RewriteRule ^ index.html [L]
 </IfModule>
+
+<FilesMatch "\.config\.json$">
+  Require all denied
+</FilesMatch>
 ```
+
+`api/.htaccess` additionally denies `.json` and `.log` files inside `api/`
+(so `.config.json` and `server.log` are never served there either), and
+forwards the `Authorization` header to PHP.
 
 The `api/` directory must be accessible at the URL in `api/.config.json` `apiBase`.
 HTTPS is strongly recommended — JWTs are transmitted on every request.

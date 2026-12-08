@@ -137,9 +137,18 @@ h3 { font-size: 1.1rem; }
   font-size: 0.9rem;
 }
 
+.exeter-logo {
+  display: flex;
+  align-items: center;
+  background: var(--colour-surface);
+  padding: 4px 14px;
+  border-radius: 999px;
+}
+
 .exeter-logo-image {
   height: 32px;
   width: auto;
+  display: block;
 }
 
 /* --------------------------------------------------------------------------
@@ -316,6 +325,47 @@ tfoot td {
 }
 
 /* --------------------------------------------------------------------------
+   Enrol Students table (checkbox + per-student access arrangements)
+   -------------------------------------------------------------------------- */
+.enrol-table td,
+.enrol-table th { min-height: 44px; }
+
+.enrol-table-row { cursor: pointer; }
+.enrol-table-row--selected { background: #eaf4fb; }
+.enrol-table-row:hover { background: #dcecf9; }
+
+.enrol-table input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  cursor: pointer;
+}
+
+.enrol-table input[type="text"],
+.enrol-table select {
+  font-family: var(--font-main);
+  font-size: 0.88rem;
+  padding: 6px 8px;
+  border: 1.5px solid var(--colour-border);
+  border-radius: var(--radius);
+  color: var(--colour-text);
+  background: var(--colour-surface);
+  width: 100%;
+  min-width: 90px;
+}
+
+.enrol-table input[type="text"]:focus,
+.enrol-table select:focus {
+  outline: 2px solid var(--colour-secondary);
+  outline-offset: 1px;
+}
+
+.enrol-table-select-all {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+/* --------------------------------------------------------------------------
    Cards (Dashboard)
    -------------------------------------------------------------------------- */
 .card-grid {
@@ -407,6 +457,7 @@ tfoot td {
 .badge-inactive{ background: var(--colour-text-muted); color: #fff; }
 .badge-class   { background: var(--colour-primary);  color: #fff; }
 .badge-individual { background: var(--colour-accent); color: #fff; }
+.badge-danger  { background: var(--colour-danger);   color: #fff; }
 
 /* --------------------------------------------------------------------------
    Auth pages
@@ -466,6 +517,8 @@ tfoot td {
   max-height: 90vh;
   overflow-y: auto;
 }
+
+.modal-box--wide { max-width: 860px; }
 
 .modal-header {
   display: flex;
@@ -648,6 +701,7 @@ tfoot td {
    -------------------------------------------------------------------------- */
 @media print {
   .navbar,
+  .app-footer,
   .report-toolbar,
   .modal-overlay,
   .btn { display: none !important; }
@@ -668,4 +722,52 @@ tfoot td {
   thead th { background: #1a5276 !important; color: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 
   @page { size: A4 landscape; margin: 15mm; }
+}
+
+/* ---------------------------------------------------------------------- */
+/* Footer                                                                  */
+/* ---------------------------------------------------------------------- */
+
+.app-footer {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 1rem 1.5rem;
+  margin-top: 2rem;
+  border-top: 1px solid var(--colour-border);
+  background: var(--colour-surface);
+}
+
+.app-footer-licence-link {
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+.app-footer-licence-badge {
+  height: 31px;
+  width: auto;
+}
+
+.app-footer-text {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--colour-text-muted);
+  line-height: 1.5;
+}
+
+/* ---------------------------------------------------------------------- */
+/* Code sample (bulk import instructions)                                 */
+/* ---------------------------------------------------------------------- */
+
+.code-sample {
+  background: var(--colour-bg);
+  border: 1px solid var(--colour-border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  margin: 0 0 10px;
+  font-size: 0.82rem;
+  line-height: 1.6;
+  overflow-x: auto;
+  white-space: pre;
 }

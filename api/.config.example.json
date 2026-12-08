@@ -1,0 +1,11 @@
+{
+  "apiBase"       : "https://YOUR_DOMAIN/osp-tracker/api",
+  "servername"    : "localhost",
+  "dbport"        : 3306,
+  "username"      : "YOUR_DB_USER",
+  "password"      : "YOUR_DB_PASSWORD",
+  "dbname"        : "osp_tracker",
+  "jwt_secret"    : "REPLACE_WITH_LONG_RANDOM_STRING_MIN_32_CHARS",
+  "centre_number" : "54221",
+  "log_enabled"   : true
+}

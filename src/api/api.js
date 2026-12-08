@@ -98,6 +98,14 @@ export const updateStudent          = (token, data)      => apiPost('students', 
 /** Soft-deactivate a student (admin only). */
 export const deactivateStudent      = (token, id)        => apiPost('students', { action: 'deactivate', id }, token);
 
+/**
+ * Bulk-create students in one call (e.g. from a parsed CSV/Excel file).
+ * Existing candidate numbers are skipped, never overwritten.
+ * @param {{ candidate_number: string, cis_ref?: string, surname: string, first_name: string }[]} students
+ * @returns {Promise<{ inserted: number, skipped: number, failed: number, results: object[] }>}
+ */
+export const bulkImportStudents     = (token, students)  => apiPost('students', { action: 'bulk_import', students }, token);
+
 // ---------------------------------------------------------------------------
 // Projects  (write actions require admin role)
 // ---------------------------------------------------------------------------
@@ -125,6 +133,16 @@ export const updateProject    = (token, data) => apiPost('projects', { action: '
  * @param {object} data - { project_id, student_id, time_extension_percent, rest_breaks, notes? }
  */
 export const enrolStudent     = (token, data) => apiPost('projects', { action: 'enrol_student', ...data }, token);
+
+/**
+ * Enrol several students onto a project in one call, each with their own
+ * access arrangements. Students already enrolled are skipped, not overwritten.
+ * @param {string} token
+ * @param {number} project_id
+ * @param {Array<{ student_id: number, time_extension_percent: number, rest_breaks: number, notes?: string }>} students
+ */
+export const bulkEnrolStudents = (token, project_id, students) =>
+  apiPost('projects', { action: 'bulk_enrol_students', project_id, students }, token);
 
 /**
  * Remove a student from a project. Pass confirm:true to force when attendance exists.

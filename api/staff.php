@@ -10,8 +10,9 @@
  * @see     jwt_helpers.php JWT authentication and authorisation helpers.
  */
 
-require_once 'setup.php';
-require_once 'jwt_helpers.php';
+require_once __DIR__ . '/cors.php';
+require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/jwt_helpers.php';
 
 $jwtPayload = require_auth($config);
 $action     = $data['action'] ?? '';
@@ -33,7 +34,7 @@ switch ($action) {
         $result = $mysqli->query(
             "SELECT id, username, email, first_name, last_name, role,
                     is_active, must_change_password, last_login, created_at
-             FROM staff ORDER BY last_name, first_name"
+             FROM osp_staff ORDER BY last_name, first_name"
         );
         $rows = [];
         while ($row = $result->fetch_assoc()) $rows[] = $row;
@@ -56,7 +57,7 @@ switch ($action) {
         $stmt = $mysqli->prepare(
             "SELECT id, username, email, first_name, last_name, role,
                     is_active, must_change_password, last_login, created_at
-             FROM staff WHERE id = ?"
+             FROM osp_staff WHERE id = ?"
         );
         $stmt->bind_param('i', $id);
         $stmt->execute();
@@ -103,7 +104,7 @@ switch ($action) {
         $hash     = password_hash($tempPass, PASSWORD_BCRYPT, ['cost' => 12]);
 
         $stmt = $mysqli->prepare(
-            "INSERT INTO staff (username, email, password_hash, first_name, last_name, role, must_change_password)
+            "INSERT INTO osp_staff (username, email, password_hash, first_name, last_name, role, must_change_password)
              VALUES (?, ?, ?, ?, ?, ?, 1)"
         );
         $stmt->bind_param('ssssss', $username, $email, $hash, $firstName, $lastName, $role);
@@ -143,7 +144,7 @@ switch ($action) {
         $isActive  = isset($data['is_active']) ? (int)(bool)$data['is_active'] : 1;
 
         $stmt = $mysqli->prepare(
-            "UPDATE staff SET email=?, first_name=?, last_name=?, role=?, is_active=? WHERE id=?"
+            "UPDATE osp_staff SET email=?, first_name=?, last_name=?, role=?, is_active=? WHERE id=?"
         );
         $stmt->bind_param('ssssii', $email, $firstName, $lastName, $role, $isActive, $id);
         $stmt->execute();
@@ -170,7 +171,7 @@ switch ($action) {
         $tmpPass = generate_temp_password(12);
         $hash    = password_hash($tmpPass, PASSWORD_BCRYPT, ['cost' => 12]);
         $stmt    = $mysqli->prepare(
-            "UPDATE staff SET password_hash=?, must_change_password=1 WHERE id=?"
+            "UPDATE osp_staff SET password_hash=?, must_change_password=1 WHERE id=?"
         );
         $stmt->bind_param('si', $hash, $id);
         $stmt->execute();
@@ -197,9 +198,9 @@ switch ($action) {
         $id = (int)($data['id'] ?? 0);
 
         // Prevent deleting the only admin
-        $chk = $mysqli->query("SELECT COUNT(*) AS cnt FROM staff WHERE role='admin' AND is_active=1");
+        $chk = $mysqli->query("SELECT COUNT(*) AS cnt FROM osp_staff WHERE role='admin' AND is_active=1");
         $cnt = (int)$chk->fetch_assoc()['cnt'];
-        $self = $mysqli->prepare("SELECT role FROM staff WHERE id=?");
+        $self = $mysqli->prepare("SELECT role FROM osp_staff WHERE id=?");
         $self->bind_param('i', $id);
         $self->execute();
         $target = $self->get_result()->fetch_assoc();
@@ -208,7 +209,7 @@ switch ($action) {
             send_response('Cannot deactivate the only admin account.', 409);
         }
 
-        $stmt = $mysqli->prepare("UPDATE staff SET is_active=0 WHERE id=?");
+        $stmt = $mysqli->prepare("UPDATE osp_staff SET is_active=0 WHERE id=?");
         $stmt->bind_param('i', $id);
         $stmt->execute();
         $stmt->close();

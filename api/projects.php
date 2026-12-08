@@ -1,7 +1,8 @@
 <?php
 /**
  * OSP Hours Tracker - Projects endpoint.
- * Actions: get_all, get_one, create, update, enrol_student, unenrol_student, update_enrolment
+ * Actions: get_all, get_one, create, update, enrol_student, bulk_enrol_students,
+ *          unenrol_student, update_enrolment
  *
  * @package OSPTracker
  * @author  OSP Tracker Development Team
@@ -10,8 +11,9 @@
  * @see     jwt_helpers.php JWT authentication and authorisation helpers.
  */
 
-require_once 'setup.php';
-require_once 'jwt_helpers.php';
+require_once __DIR__ . '/cors.php';
+require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/jwt_helpers.php';
 
 $jwtPayload = require_auth($config);
 $action     = $data['action'] ?? '';
@@ -40,11 +42,11 @@ switch ($action) {
                     p.base_hours, p.start_date, p.end_date, p.created_by,
                     p.is_active, p.created_at,
                     CONCAT(s.first_name,' ',s.last_name) AS creator_name,
-                    (SELECT COUNT(*) FROM project_students ps WHERE ps.project_id = p.id) AS student_count,
+                    (SELECT COUNT(*) FROM osp_project_students ps WHERE ps.project_id = p.id) AS student_count,
                     (SELECT COALESCE(SUM(TIMESTAMPDIFF(MINUTE, se.start_time, se.end_time)), 0)
-                     FROM sessions se WHERE se.project_id = p.id) AS scheduled_minutes
-             FROM projects p
-             LEFT JOIN staff s ON s.id = p.created_by
+                     FROM osp_sessions se WHERE se.project_id = p.id) AS scheduled_minutes
+             FROM osp_projects p
+             LEFT JOIN osp_staff s ON s.id = p.created_by
              ORDER BY p.year DESC, p.name"
         );
         $rows = [];
@@ -67,10 +69,10 @@ switch ($action) {
         $id   = (int)($data['id'] ?? 0);
         $stmt = $mysqli->prepare(
             "SELECT p.*, CONCAT(s.first_name,' ',s.last_name) AS creator_name,
-                    (SELECT COUNT(*) FROM project_students ps WHERE ps.project_id=p.id) AS student_count,
-                    (SELECT COUNT(*) FROM sessions se WHERE se.project_id=p.id) AS session_count
-             FROM projects p
-             LEFT JOIN staff s ON s.id = p.created_by
+                    (SELECT COUNT(*) FROM osp_project_students ps WHERE ps.project_id=p.id) AS student_count,
+                    (SELECT COUNT(*) FROM osp_sessions se WHERE se.project_id=p.id) AS session_count
+             FROM osp_projects p
+             LEFT JOIN osp_staff s ON s.id = p.created_by
              WHERE p.id=?"
         );
         $stmt->bind_param('i', $id);
@@ -107,14 +109,14 @@ switch ($action) {
         $year         = (int)($data['year']                    ?? date('Y'));
         $centreNumber = trim(strip_tags($data['centre_number'] ?? $config['centre_number']));
         $baseHours    = (float)($data['base_hours']            ?? 30);
-        $startDate    = $data['start_date'] ?: null;
-        $endDate      = $data['end_date']   ?: null;
+        $startDate    = trim($data['start_date'] ?? '') ?: null;
+        $endDate      = trim($data['end_date']   ?? '') ?: null;
         $createdBy    = $jwtPayload['sub'];
 
         if (!$name) send_response('Project name is required.', 400);
 
         $stmt = $mysqli->prepare(
-            "INSERT INTO projects (name, description, year, centre_number, base_hours, start_date, end_date, created_by)
+            "INSERT INTO osp_projects (name, description, year, centre_number, base_hours, start_date, end_date, created_by)
              VALUES (?,?,?,?,?,?,?,?)"
         );
         $stmt->bind_param('ssissssi', $name, $description, $year, $centreNumber, $baseHours, $startDate, $endDate, $createdBy);
@@ -154,12 +156,12 @@ switch ($action) {
         $year         = (int)($data['year']                    ?? date('Y'));
         $centreNumber = trim(strip_tags($data['centre_number'] ?? ''));
         $baseHours    = (float)($data['base_hours']            ?? 30);
-        $startDate    = $data['start_date'] ?: null;
-        $endDate      = $data['end_date']   ?: null;
+        $startDate    = trim($data['start_date'] ?? '') ?: null;
+        $endDate      = trim($data['end_date']   ?? '') ?: null;
         $isActive     = isset($data['is_active']) ? (int)(bool)$data['is_active'] : 1;
 
         $stmt = $mysqli->prepare(
-            "UPDATE projects SET name=?,description=?,year=?,centre_number=?,base_hours=?,
+            "UPDATE osp_projects SET name=?,description=?,year=?,centre_number=?,base_hours=?,
              start_date=?,end_date=?,is_active=? WHERE id=?"
         );
         $stmt->bind_param('ssissssii', $name, $description, $year, $centreNumber, $baseHours, $startDate, $endDate, $isActive, $id);
@@ -198,7 +200,7 @@ switch ($action) {
         }
 
         $stmt = $mysqli->prepare(
-            "INSERT INTO project_students (project_id, student_id, time_extension_percent, rest_breaks, notes)
+            "INSERT INTO osp_project_students (project_id, student_id, time_extension_percent, rest_breaks, notes)
              VALUES (?,?,?,?,?)"
         );
         $stmt->bind_param('iiiis', $projectId, $studentId, $timeExtensionPercent, $restBreaks, $notes);
@@ -209,6 +211,74 @@ switch ($action) {
         $newId = $stmt->insert_id;
         $stmt->close();
         send_response(['id' => $newId, 'message' => 'Student enrolled.']);
+        break;
+
+    /**
+     * @action      bulk_enrol_students
+     * @access      Admin only.
+     * @description Enrols several students onto a project in one call, each with
+     *              their own access arrangements. Used by the "select multiple
+     *              students" enrolment screen. A student already enrolled on the
+     *              project is skipped, never overwritten - use update_enrolment
+     *              to change an existing enrolment's provisions.
+     *
+     * @param  int    $project_id  Primary key of the project.
+     * @param  array  $students    [{ student_id, time_extension_percent, rest_breaks, notes }, ...]
+     * @return array { inserted: int, skipped: int, failed: int, results: array[] }
+     * @throws 400  If students is missing, empty, or has more than 200 rows.
+     * @throws 403  If caller is not an admin.
+     */
+    case 'bulk_enrol_students':
+        require_admin($jwtPayload);
+        $projectId = (int)($data['project_id'] ?? 0);
+        $rows      = $data['students'] ?? [];
+
+        if (!$projectId) {
+            send_response('project_id is required.', 400);
+        }
+        if (!is_array($rows) || count($rows) === 0) {
+            send_response('students array is required.', 400);
+        }
+        if (count($rows) > 200) {
+            send_response('Too many students in one request (max 200).', 400);
+        }
+
+        $insStmt = $mysqli->prepare(
+            "INSERT INTO osp_project_students (project_id, student_id, time_extension_percent, rest_breaks, notes)
+             VALUES (?,?,?,?,?)"
+        );
+        $inserted = 0; $skipped = 0; $failed = 0; $results = [];
+        foreach ($rows as $row) {
+            $studentId            = (int)($row['student_id']             ?? 0);
+            $timeExtensionPercent = (int)($row['time_extension_percent'] ?? 0);
+            $restBreaks           = (int)(bool)($row['rest_breaks']      ?? 0);
+            $notes                = trim(strip_tags($row['notes']        ?? '')) ?: null;
+
+            if (!$studentId || !in_array($timeExtensionPercent, [0,10,20,25])) {
+                $failed++;
+                $results[] = ['student_id' => $studentId, 'status' => 'error',
+                    'message' => 'Invalid student or time extension.'];
+                continue;
+            }
+
+            $insStmt->bind_param('iiiis', $projectId, $studentId, $timeExtensionPercent, $restBreaks, $notes);
+            if ($insStmt->execute()) {
+                $inserted++;
+                $results[] = ['student_id' => $studentId, 'status' => 'enrolled'];
+            } elseif ($insStmt->errno === 1062) {
+                $skipped++;
+                $results[] = ['student_id' => $studentId, 'status' => 'skipped',
+                    'message' => 'Already enrolled on this project.'];
+            } else {
+                $failed++;
+                log_info("Bulk enrol error (student_id=$studentId): " . $insStmt->error);
+                $results[] = ['student_id' => $studentId, 'status' => 'error',
+                    'message' => 'Could not enrol student.'];
+            }
+        }
+        $insStmt->close();
+        log_info("Bulk enrol students: project_id=$projectId inserted=$inserted skipped=$skipped failed=$failed by staff_id={$jwtPayload['sub']}");
+        send_response(['inserted' => $inserted, 'skipped' => $skipped, 'failed' => $failed, 'results' => $results]);
         break;
 
     /**
@@ -236,7 +306,7 @@ switch ($action) {
 
         // Check for attendance records
         $chk = $mysqli->prepare(
-            "SELECT COUNT(*) AS cnt FROM session_attendance WHERE project_student_id=? AND minutes_present > 0"
+            "SELECT COUNT(*) AS cnt FROM osp_session_attendance WHERE project_student_id=? AND minutes_present > 0"
         );
         $chk->bind_param('i', $psId);
         $chk->execute();
@@ -250,7 +320,7 @@ switch ($action) {
             ], 409);
         }
 
-        $stmt = $mysqli->prepare("DELETE FROM project_students WHERE id=?");
+        $stmt = $mysqli->prepare("DELETE FROM osp_project_students WHERE id=?");
         $stmt->bind_param('i', $psId);
         $stmt->execute();
         $stmt->close();
@@ -284,7 +354,7 @@ switch ($action) {
         }
 
         $stmt = $mysqli->prepare(
-            "UPDATE project_students SET time_extension_percent=?, rest_breaks=?, notes=? WHERE id=?"
+            "UPDATE osp_project_students SET time_extension_percent=?, rest_breaks=?, notes=? WHERE id=?"
         );
         $stmt->bind_param('iisi', $timeExtensionPercent, $restBreaks, $notes, $psId);
         $stmt->execute();

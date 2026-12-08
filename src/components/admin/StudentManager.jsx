@@ -5,6 +5,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { ConfirmDialog } from '../shared/ConfirmDialog.jsx';
+import { BulkImportStudentsModal } from './BulkImportStudentsModal.jsx';
 import * as api from '../../api/api.js';
 
 /**
@@ -16,6 +17,7 @@ export function StudentManager() {
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState('');
   const [showForm, setShowForm]   = useState(false);
+  const [showBulkImport, setShowBulkImport] = useState(false);
   const [editing, setEditing]     = useState(null);
   const [confirmDeact, setConfirmDeact] = useState(null);
 
@@ -82,7 +84,10 @@ export function StudentManager() {
     <div>
       <div className="page-header">
         <h3>Students</h3>
-        <button className="btn btn-primary" onClick={openCreate}>+ Add Student</button>
+        <div className="td-actions">
+          <button className="btn btn-outline" onClick={() => setShowBulkImport(true)}>Bulk Import</button>
+          <button className="btn btn-primary" onClick={openCreate}>+ Add Student</button>
+        </div>
       </div>
 
       {error && <div className="alert alert-danger">{error}</div>}
@@ -176,6 +181,14 @@ export function StudentManager() {
           confirmLabel="Deactivate"
           onConfirm={() => handleDeactivate(confirmDeact.id)}
           onCancel={() => setConfirmDeact(null)}
+        />
+      )}
+
+      {showBulkImport && (
+        <BulkImportStudentsModal
+          token={token}
+          onClose={() => setShowBulkImport(false)}
+          onImported={loadStudents}
         />
       )}
     </div>

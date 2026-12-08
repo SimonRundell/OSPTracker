@@ -1,17 +1,19 @@
 <?php
 /**
  * OSP Hours Tracker - Students endpoint.
- * Actions: get_all, get_one, get_for_project, create, update, deactivate
+ * Actions: get_all, get_one, get_for_project, create, update, bulk_import, deactivate
  *
  * @package OSPTracker
  * @author  OSP Tracker Development Team
  * @version 1.0.0
- * @see     setup.php       Bootstrap, DB connection, helper functions.
+ * @see     cors.php        CORS headers, required first.
+ * @see     db.php          DB connection, helper functions, required second.
  * @see     jwt_helpers.php JWT authentication and authorisation helpers.
  */
 
-require_once 'setup.php';
-require_once 'jwt_helpers.php';
+require_once __DIR__ . '/cors.php';
+require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/jwt_helpers.php';
 
 $jwtPayload = require_auth($config);
 $action     = $data['action'] ?? '';
@@ -30,7 +32,7 @@ switch ($action) {
     case 'get_all':
         $result = $mysqli->query(
             "SELECT id, candidate_number, cis_ref, surname, first_name, is_active
-             FROM students WHERE is_active=1 ORDER BY surname, first_name"
+             FROM osp_students WHERE is_active=1 ORDER BY surname, first_name"
         );
         $rows = [];
         while ($row = $result->fetch_assoc()) $rows[] = $row;
@@ -50,7 +52,7 @@ switch ($action) {
         $id   = (int)($data['id'] ?? 0);
         $stmt = $mysqli->prepare(
             "SELECT id, candidate_number, cis_ref, surname, first_name, is_active
-             FROM students WHERE id=?"
+             FROM osp_students WHERE id=?"
         );
         $stmt->bind_param('i', $id);
         $stmt->execute();
@@ -80,7 +82,7 @@ switch ($action) {
                     sps.cis_ref, sps.surname, sps.first_name,
                     sps.time_extension_percent, sps.rest_breaks, sps.notes,
                     sps.total_minutes_allowed, sps.total_minutes_used, sps.minutes_remaining
-             FROM student_project_summary sps
+             FROM osp_student_project_summary sps
              WHERE sps.project_id = ?
              ORDER BY sps.surname, sps.first_name"
         );
@@ -123,7 +125,7 @@ switch ($action) {
         }
 
         $stmt = $mysqli->prepare(
-            "INSERT INTO students (candidate_number, cis_ref, surname, first_name)
+            "INSERT INTO osp_students (candidate_number, cis_ref, surname, first_name)
              VALUES (?, ?, ?, ?)"
         );
         $stmt->bind_param('ssss', $candidateNumber, $cisRef, $surname, $firstName);
@@ -161,12 +163,93 @@ switch ($action) {
         }
 
         $stmt = $mysqli->prepare(
-            "UPDATE students SET candidate_number=?, cis_ref=?, surname=?, first_name=? WHERE id=?"
+            "UPDATE osp_students SET candidate_number=?, cis_ref=?, surname=?, first_name=? WHERE id=?"
         );
         $stmt->bind_param('ssssi', $candidateNumber, $cisRef, $surname, $firstName, $id);
         $stmt->execute();
         $stmt->close();
         send_response(['message' => 'Student updated.']);
+        break;
+
+    /**
+     * @action      bulk_import
+     * @access      Any authenticated staff member.
+     * @description Creates multiple student records in one call, e.g. from a
+     *              CSV/Excel file parsed client-side. Each row is validated and
+     *              inserted independently — one bad or duplicate row does not
+     *              abort the rest of the batch. A row whose candidate_number
+     *              already exists is skipped (never overwritten); use the
+     *              regular update action to change an existing student.
+     *
+     * @param  array $students  Array of { candidate_number: string,
+     *                          cis_ref?: string, surname: string,
+     *                          first_name: string } objects. Max 1000 rows.
+     * @return array {
+     *   inserted: int, skipped: int, failed: int,
+     *   results: array[] { row: int, candidate_number: string,
+     *                       status: 'created'|'skipped'|'error', message?: string }
+     * }
+     * @throws 400  students is absent, not an array, or exceeds 1000 rows.
+     */
+    case 'bulk_import':
+        $rows = $data['students'] ?? [];
+
+        if (!is_array($rows) || count($rows) === 0) {
+            send_response('students array is required.', 400);
+        }
+        if (count($rows) > 1000) {
+            send_response('Too many rows in one import (max 1000).', 400);
+        }
+
+        $insStmt = $mysqli->prepare(
+            "INSERT INTO osp_students (candidate_number, cis_ref, surname, first_name)
+             VALUES (?, ?, ?, ?)"
+        );
+
+        $results  = [];
+        $inserted = 0;
+        $skipped  = 0;
+        $failed   = 0;
+
+        foreach ($rows as $i => $row) {
+            $rowNum          = $i + 1;
+            $candidateNumber = trim(strip_tags((string)($row['candidate_number'] ?? '')));
+            $cisRef          = trim(strip_tags((string)($row['cis_ref']          ?? ''))) ?: null;
+            $surname         = trim(strip_tags((string)($row['surname']          ?? '')));
+            $firstName       = trim(strip_tags((string)($row['first_name']       ?? '')));
+
+            if (!$candidateNumber || !$surname || !$firstName || strlen($candidateNumber) > 30) {
+                $failed++;
+                $results[] = [
+                    'row' => $rowNum, 'candidate_number' => $candidateNumber, 'status' => 'error',
+                    'message' => 'Candidate number (max 30 chars), surname and first name are required.',
+                ];
+                continue;
+            }
+
+            $insStmt->bind_param('ssss', $candidateNumber, $cisRef, $surname, $firstName);
+            if ($insStmt->execute()) {
+                $inserted++;
+                $results[] = ['row' => $rowNum, 'candidate_number' => $candidateNumber, 'status' => 'created'];
+            } elseif ($insStmt->errno === 1062) {
+                $skipped++;
+                $results[] = [
+                    'row' => $rowNum, 'candidate_number' => $candidateNumber, 'status' => 'skipped',
+                    'message' => 'Candidate number already exists.',
+                ];
+            } else {
+                $failed++;
+                log_info("Bulk import row $rowNum error: " . $insStmt->error);
+                $results[] = [
+                    'row' => $rowNum, 'candidate_number' => $candidateNumber, 'status' => 'error',
+                    'message' => 'Could not create student.',
+                ];
+            }
+        }
+        $insStmt->close();
+
+        log_info("Bulk student import: inserted=$inserted skipped=$skipped failed=$failed by staff_id={$jwtPayload['sub']}");
+        send_response(['inserted' => $inserted, 'skipped' => $skipped, 'failed' => $failed, 'results' => $results]);
         break;
 
     /**
@@ -184,7 +267,7 @@ switch ($action) {
     case 'deactivate':
         require_admin($jwtPayload);
         $id   = (int)($data['id'] ?? 0);
-        $stmt = $mysqli->prepare("UPDATE students SET is_active=0 WHERE id=?");
+        $stmt = $mysqli->prepare("UPDATE osp_students SET is_active=0 WHERE id=?");
         $stmt->bind_param('i', $id);
         $stmt->execute();
         $stmt->close();

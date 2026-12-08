@@ -49,21 +49,31 @@ export function SessionListPage() {
   useEffect(() => { loadData(); }, [loadData]);
 
   /**
-   * Delete a session, with confirmation for those with attendance.
-   * @param {number} sessionId
-   * @param {boolean} force
+   * Open the confirmation dialog for a session delete. Always shown,
+   * regardless of whether the session has attendance recorded, since
+   * deleting the session itself is irreversible either way.
+   * @param {object} session
    */
-  const handleDelete = async (sessionId, force = false) => {
+  const requestDelete = (session) => {
+    setConfirmDelete({
+      sessionId: session.session_id,
+      message: `Delete session #${session.session_number} (${session.session_date})? This cannot be undone.`,
+    });
+  };
+
+  /**
+   * Delete a session after the user has confirmed. Always sent with
+   * confirm:true since confirmation already happened client-side.
+   * @param {number} sessionId
+   */
+  const handleDelete = async (sessionId) => {
     try {
-      await api.deleteSession(token, sessionId, force);
+      await api.deleteSession(token, sessionId, true);
       setConfirmDelete(null);
       loadData();
     } catch (err) {
-      if (err.response?.data?.conflict) {
-        setConfirmDelete({ sessionId, message: err.response.data.message });
-      } else {
-        setError(err.response?.data?.message || 'Could not delete session.');
-      }
+      setConfirmDelete(null);
+      setError(err.response?.data?.message || 'Could not delete session.');
     }
   };
 
@@ -132,7 +142,7 @@ export function SessionListPage() {
                     {user?.role === 'admin' && (
                       <>
                         <button className="btn btn-secondary btn-sm" onClick={() => setEditSession(s)}>Edit</button>
-                        <button className="btn btn-danger btn-sm" onClick={() => handleDelete(s.session_id)}>Delete</button>
+                        <button className="btn btn-danger btn-sm" onClick={() => requestDelete(s)}>Delete</button>
                       </>
                     )}
                   </div>
@@ -181,7 +191,7 @@ export function SessionListPage() {
         <ConfirmDialog
           message={confirmDelete.message}
           confirmLabel="Yes, Delete Session"
-          onConfirm={() => handleDelete(confirmDelete.sessionId, true)}
+          onConfirm={() => handleDelete(confirmDelete.sessionId)}
           onCancel={() => setConfirmDelete(null)}
         />
       )}

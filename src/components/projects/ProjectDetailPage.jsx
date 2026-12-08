@@ -42,21 +42,31 @@ export function ProjectDetailPage() {
   useEffect(() => { loadData(); }, [loadData]);
 
   /**
-   * Unenrol a student with optional force-confirm.
-   * @param {number} psId - project_student_id
-   * @param {boolean} force
+   * Open the confirmation dialog for removing a student. Always shown,
+   * regardless of whether the student has attendance recorded, since
+   * removing the enrolment itself is irreversible either way.
+   * @param {object} student
    */
-  const handleUnenrol = async (psId, force = false) => {
+  const requestUnenrol = (student) => {
+    setConfirmUnenrol({
+      psId: student.project_student_id,
+      message: `Remove ${student.surname}, ${student.first_name} from this project? This cannot be undone.`,
+    });
+  };
+
+  /**
+   * Unenrol a student after the user has confirmed. Always sent with
+   * confirm:true since confirmation already happened client-side.
+   * @param {number} psId - project_student_id
+   */
+  const handleUnenrol = async (psId) => {
     try {
-      await api.unenrolStudent(token, { project_student_id: psId, confirm: force });
+      await api.unenrolStudent(token, { project_student_id: psId, confirm: true });
       setConfirmUnenrol(null);
       loadData();
     } catch (err) {
-      if (err.response?.data?.conflict) {
-        setConfirmUnenrol({ psId, message: err.response.data.message });
-      } else {
-        setError(err.response?.data?.message || 'Could not unenrol student.');
-      }
+      setConfirmUnenrol(null);
+      setError(err.response?.data?.message || 'Could not unenrol student.');
     }
   };
 
@@ -172,7 +182,7 @@ export function ProjectDetailPage() {
                     <td>
                       <div className="td-actions">
                         <button className="btn btn-outline btn-sm" onClick={() => setEditingPs({...s})}>Edit</button>
-                        <button className="btn btn-danger btn-sm" onClick={() => handleUnenrol(s.project_student_id)}>Remove</button>
+                        <button className="btn btn-danger btn-sm" onClick={() => requestUnenrol(s)}>Remove</button>
                       </div>
                     </td>
                   )}
@@ -236,7 +246,7 @@ export function ProjectDetailPage() {
         <ConfirmDialog
           message={confirmUnenrol.message}
           confirmLabel="Yes, Remove Student"
-          onConfirm={() => handleUnenrol(confirmUnenrol.psId, true)}
+          onConfirm={() => handleUnenrol(confirmUnenrol.psId)}
           onCancel={() => setConfirmUnenrol(null)}
         />
       )}

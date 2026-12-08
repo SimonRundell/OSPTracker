@@ -5,7 +5,9 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext.jsx';
 import { NavBar } from './components/shared/NavBar.jsx';
+import { Footer } from './components/shared/Footer.jsx';
 import { ProtectedRoute } from './components/shared/ProtectedRoute.jsx';
+import CMFloatAd from './cmFloatAd.jsx';
 import LoginPage from './components/auth/LoginPage.jsx';
 import ChangePasswordPage from './components/auth/ChangePasswordPage.jsx';
 import DashboardPage from './components/dashboard/DashboardPage.jsx';
@@ -53,6 +55,8 @@ function App() {
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
         </Routes>
       </main>
+      <Footer />
+      <CMFloatAd />
     </AuthProvider>
   );
 }

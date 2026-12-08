@@ -10,8 +10,9 @@
  * @see     jwt_helpers.php JWT authentication and authorisation helpers.
  */
 
-require_once 'setup.php';
-require_once 'jwt_helpers.php';
+require_once __DIR__ . '/cors.php';
+require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/jwt_helpers.php';
 
 $jwtPayload = require_auth($config);
 $action     = $data['action'] ?? '';
@@ -29,7 +30,7 @@ switch ($action) {
      *
      * @param  int $session_id  Primary key of the session.
      * @return array {
-     *   session: { project_id, start_time, end_time },
+     *   session: { project_id, session_date, session_type, start_time, end_time },
      *   available_minutes: float,
      *   students: array[] {
      *     project_student_id, student_id, candidate_number, cis_ref,
@@ -44,7 +45,7 @@ switch ($action) {
         $sessionId = (int)($data['session_id'] ?? 0);
 
         // Get the project_id for this session
-        $sessStmt = $mysqli->prepare("SELECT project_id, start_time, end_time FROM sessions WHERE id=?");
+        $sessStmt = $mysqli->prepare("SELECT project_id, session_date, session_type, start_time, end_time FROM osp_sessions WHERE id=?");
         $sessStmt->bind_param('i', $sessionId);
         $sessStmt->execute();
         $sess = $sessStmt->get_result()->fetch_assoc();
@@ -68,10 +69,10 @@ switch ($action) {
                     sps.minutes_remaining,
                     COALESCE(sa.minutes_present, 0) AS minutes_present,
                     sa.id AS attendance_id
-             FROM project_students ps
-             JOIN students s ON s.id = ps.student_id
-             JOIN student_project_summary sps ON sps.project_student_id = ps.id
-             LEFT JOIN session_attendance sa ON sa.session_id=? AND sa.project_student_id=ps.id
+             FROM osp_project_students ps
+             JOIN osp_students s ON s.id = ps.student_id
+             JOIN osp_student_project_summary sps ON sps.project_student_id = ps.id
+             LEFT JOIN osp_session_attendance sa ON sa.session_id=? AND sa.project_student_id=ps.id
              WHERE ps.project_id=? AND s.is_active=1
              ORDER BY s.surname, s.first_name"
         );
@@ -112,7 +113,7 @@ switch ($action) {
         }
 
         // Get session duration
-        $sessStmt = $mysqli->prepare("SELECT start_time, end_time, project_id FROM sessions WHERE id=?");
+        $sessStmt = $mysqli->prepare("SELECT start_time, end_time, project_id FROM osp_sessions WHERE id=?");
         $sessStmt->bind_param('i', $sessionId);
         $sessStmt->execute();
         $sess = $sessStmt->get_result()->fetch_assoc();
@@ -124,7 +125,7 @@ switch ($action) {
         $mysqli->begin_transaction();
         try {
             $upsert = $mysqli->prepare(
-                "INSERT INTO session_attendance (session_id, project_student_id, minutes_present)
+                "INSERT INTO osp_session_attendance (session_id, project_student_id, minutes_present)
                  VALUES (?,?,?)
                  ON DUPLICATE KEY UPDATE minutes_present=VALUES(minutes_present)"
             );
@@ -174,8 +175,8 @@ switch ($action) {
                     se.start_time, se.end_time,
                     TIME_TO_SEC(TIMEDIFF(se.end_time, se.start_time))/60 AS available_minutes,
                     sa.minutes_present
-             FROM session_attendance sa
-             JOIN sessions se ON se.id = sa.session_id
+             FROM osp_session_attendance sa
+             JOIN osp_sessions se ON se.id = sa.session_id
              WHERE sa.project_student_id=?
              ORDER BY se.session_number"
         );
@@ -189,7 +190,7 @@ switch ($action) {
         // Running totals from view
         $tot = $mysqli->prepare(
             "SELECT total_minutes_allowed, total_minutes_used, minutes_remaining
-             FROM student_project_summary WHERE project_student_id=?"
+             FROM osp_student_project_summary WHERE project_student_id=?"
         );
         $tot->bind_param('i', $psId);
         $tot->execute();

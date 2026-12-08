@@ -1,23 +1,13 @@
 <?php
 /**
- * OSP Hours Tracker - Bootstrap / Setup
+ * OSP Hours Tracker - Database bootstrap.
  *
- * Include at the top of every endpoint file.
- * Sets CORS headers, reads .config.json, opens the DB connection,
- * and provides shared helper functions.
+ * Required second, after cors.php, in every endpoint. Reads .config.json,
+ * opens the DB connection, parses the JSON request body, and provides
+ * shared helper functions used by every endpoint.
  *
  * @package OSPTracker
  */
-
-header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Methods: POST, GET, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization');
-header('Content-Type: application/json');
-
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(200);
-    exit();
-}
 
 // Load configuration
 $configFile = __DIR__ . '/.config.json';
@@ -29,11 +19,14 @@ if (!file_exists($configFile)) {
 $config = json_decode(file_get_contents($configFile), true);
 
 // Database connection
+// dbport is optional — most hosts (Hostinger, Dreamhost) use the MySQL/MariaDB
+// default of 3306, but a local dev stack may run on a different port.
 $mysqli = new mysqli(
     $config['servername'],
     $config['username'],
     $config['password'],
-    $config['dbname']
+    $config['dbname'],
+    (int)($config['dbport'] ?? 3306)
 );
 
 if ($mysqli->connect_error) {

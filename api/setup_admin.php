@@ -6,15 +6,16 @@
  * @package OSPTracker
  */
 
-require_once 'setup.php';
+require_once __DIR__ . '/cors.php';
+require_once __DIR__ . '/db.php';
 
 $username = 'admin';
-$email    = 'admin@college.ac.uk';
+$email    = 'simonrundell@exe-coll.ac.uk';
 $password = 'Admin@OSP1';
 $hash     = password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]);
 
 $stmt = $mysqli->prepare(
-    "INSERT INTO staff (username, email, password_hash, first_name, last_name, role, must_change_password, is_active)
+    "INSERT INTO osp_staff (username, email, password_hash, first_name, last_name, role, must_change_password, is_active)
      VALUES (?, ?, ?, 'System', 'Admin', 'admin', 1, 1)"
 );
 $stmt->bind_param('sss', $username, $email, $hash);

@@ -10,6 +10,14 @@ let cachedConfig = null;
 let configPromise = null;
 
 function getConfigUrl() {
+	// VITE_API_BASE overrides the relative lookup for dev setups where the
+	// Vite dev server and the PHP backend run on different ports (Vite would
+	// otherwise serve config.php as a static file instead of executing it).
+	// Set it in .env.local; leave unset for a production build served
+	// alongside api/ on the same origin.
+	const override = import.meta.env.VITE_API_BASE;
+	if (override) return `${override.replace(/\/$/, '')}/config.php`;
+
 	const base = import.meta.env.BASE_URL || '/';
 	const normalizedBase = base.endsWith('/') ? base : `${base}/`;
 	return `${normalizedBase}api/config.php`;

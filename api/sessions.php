@@ -10,8 +10,9 @@
  * @see     jwt_helpers.php JWT authentication and authorisation helpers.
  */
 
-require_once 'setup.php';
-require_once 'jwt_helpers.php';
+require_once __DIR__ . '/cors.php';
+require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/jwt_helpers.php';
 
 $jwtPayload = require_auth($config);
 $action     = $data['action'] ?? '';
@@ -33,7 +34,7 @@ switch ($action) {
     case 'get_for_project':
         $projectId = (int)($data['project_id'] ?? 0);
         $stmt = $mysqli->prepare(
-            "SELECT * FROM session_summary WHERE project_id=? ORDER BY session_number"
+            "SELECT * FROM osp_session_summary WHERE project_id=? ORDER BY session_number"
         );
         $stmt->bind_param('i', $projectId);
         $stmt->execute();
@@ -58,7 +59,7 @@ switch ($action) {
      */
     case 'get_one':
         $id   = (int)($data['id'] ?? 0);
-        $stmt = $mysqli->prepare("SELECT * FROM session_summary WHERE session_id=?");
+        $stmt = $mysqli->prepare("SELECT * FROM osp_session_summary WHERE session_id=?");
         $stmt->bind_param('i', $id);
         $stmt->execute();
         $session = $stmt->get_result()->fetch_assoc();
@@ -69,9 +70,9 @@ switch ($action) {
         $att = $mysqli->prepare(
             "SELECT sa.id, sa.project_student_id, sa.minutes_present,
                     s.candidate_number, s.surname, s.first_name
-             FROM session_attendance sa
-             JOIN project_students ps ON ps.id = sa.project_student_id
-             JOIN students s ON s.id = ps.student_id
+             FROM osp_session_attendance sa
+             JOIN osp_project_students ps ON ps.id = sa.project_student_id
+             JOIN osp_students s ON s.id = ps.student_id
              WHERE sa.session_id=?"
         );
         $att->bind_param('i', $id);
@@ -98,7 +99,7 @@ switch ($action) {
     case 'get_next_session_number':
         $projectId = (int)($data['project_id'] ?? 0);
         $stmt = $mysqli->prepare(
-            "SELECT COALESCE(MAX(session_number),0)+1 AS next_num FROM sessions WHERE project_id=?"
+            "SELECT COALESCE(MAX(session_number),0)+1 AS next_num FROM osp_sessions WHERE project_id=?"
         );
         $stmt->bind_param('i', $projectId);
         $stmt->execute();
@@ -150,7 +151,7 @@ switch ($action) {
         $mysqli->begin_transaction();
         try {
             $numStmt = $mysqli->prepare(
-                "SELECT COALESCE(MAX(session_number),0)+1 AS next_num FROM sessions WHERE project_id=? FOR UPDATE"
+                "SELECT COALESCE(MAX(session_number),0)+1 AS next_num FROM osp_sessions WHERE project_id=? FOR UPDATE"
             );
             $numStmt->bind_param('i', $projectId);
             $numStmt->execute();
@@ -158,7 +159,7 @@ switch ($action) {
             $numStmt->close();
 
             $ins = $mysqli->prepare(
-                "INSERT INTO sessions (project_id, session_number, session_date, start_time, end_time, supervisor_id, session_type, notes)
+                "INSERT INTO osp_sessions (project_id, session_number, session_date, start_time, end_time, supervisor_id, session_type, notes)
                  VALUES (?,?,?,?,?,?,?,?)"
             );
             $ins->bind_param('iisssiss', $projectId, $sessionNumber, $sessionDate, $startTime, $endTime, $supervisorId, $sessionType, $notes);
@@ -168,7 +169,7 @@ switch ($action) {
 
             if ($sessionType === 'individual' && $studentProjectId) {
                 $attIns = $mysqli->prepare(
-                    "INSERT INTO session_attendance (session_id, project_student_id, minutes_present) VALUES (?,?,0)"
+                    "INSERT INTO osp_session_attendance (session_id, project_student_id, minutes_present) VALUES (?,?,0)"
                 );
                 $attIns->bind_param('ii', $sessionId, $studentProjectId);
                 $attIns->execute();
@@ -214,7 +215,7 @@ switch ($action) {
         if ($startTime >= $endTime) send_response('Start time must be before end time.', 400);
 
         $stmt = $mysqli->prepare(
-            "UPDATE sessions SET session_date=?, start_time=?, end_time=?, supervisor_id=?, notes=? WHERE id=?"
+            "UPDATE osp_sessions SET session_date=?, start_time=?, end_time=?, supervisor_id=?, notes=? WHERE id=?"
         );
         $stmt->bind_param('sssisi', $sessionDate, $startTime, $endTime, $supervisorId, $notes, $id);
         $stmt->execute();
@@ -245,7 +246,7 @@ switch ($action) {
         $confirm = (bool)($data['confirm']?? false);
 
         $chk = $mysqli->prepare(
-            "SELECT COUNT(*) AS cnt FROM session_attendance WHERE session_id=? AND minutes_present>0"
+            "SELECT COUNT(*) AS cnt FROM osp_session_attendance WHERE session_id=? AND minutes_present>0"
         );
         $chk->bind_param('i', $id);
         $chk->execute();
@@ -259,7 +260,7 @@ switch ($action) {
             ], 409);
         }
 
-        $del = $mysqli->prepare("DELETE FROM sessions WHERE id=?");
+        $del = $mysqli->prepare("DELETE FROM osp_sessions WHERE id=?");
         $del->bind_param('i', $id);
         $del->execute();
         $del->close();

@@ -10,8 +10,9 @@
  * @see     jwt_helpers.php JWT authentication and authorisation helpers.
  */
 
-require_once 'setup.php';
-require_once 'jwt_helpers.php';
+require_once __DIR__ . '/cors.php';
+require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/jwt_helpers.php';
 
 $jwtPayload = require_auth($config);
 $action     = $data['action'] ?? '';
@@ -44,7 +45,7 @@ switch ($action) {
         // Project details
         $pStmt = $mysqli->prepare(
             "SELECT p.*, CONCAT(s.first_name,' ',s.last_name) AS creator_name
-             FROM projects p LEFT JOIN staff s ON s.id=p.created_by WHERE p.id=?"
+             FROM osp_projects p LEFT JOIN osp_staff s ON s.id=p.created_by WHERE p.id=?"
         );
         $pStmt->bind_param('i', $projectId);
         $pStmt->execute();
@@ -54,7 +55,7 @@ switch ($action) {
 
         // Sessions
         $sStmt = $mysqli->prepare(
-            "SELECT * FROM session_summary WHERE project_id=? ORDER BY session_number"
+            "SELECT * FROM osp_session_summary WHERE project_id=? ORDER BY session_number"
         );
         $sStmt->bind_param('i', $projectId);
         $sStmt->execute();
@@ -70,7 +71,7 @@ switch ($action) {
         // Students with session-by-session breakdown
         $stStmt = $mysqli->prepare(
             "SELECT sps.*
-             FROM student_project_summary sps
+             FROM osp_student_project_summary sps
              WHERE sps.project_id=?
              ORDER BY sps.surname, sps.first_name"
         );
@@ -85,8 +86,8 @@ switch ($action) {
         foreach ($students as &$student) {
             $attStmt = $mysqli->prepare(
                 "SELECT sa.session_id, se.session_number, sa.minutes_present
-                 FROM session_attendance sa
-                 JOIN sessions se ON se.id=sa.session_id
+                 FROM osp_session_attendance sa
+                 JOIN osp_sessions se ON se.id=sa.session_id
                  WHERE sa.project_student_id=?
                  ORDER BY se.session_number"
             );
@@ -128,9 +129,9 @@ switch ($action) {
                     COUNT(DISTINCT ps.id) AS student_count,
                     COALESCE(SUM(sa.minutes_present),0) AS total_minutes_used,
                     ROUND(p.base_hours * 60 * COUNT(DISTINCT ps.id)) AS total_minutes_allowed
-             FROM projects p
-             LEFT JOIN project_students ps ON ps.project_id=p.id
-             LEFT JOIN session_attendance sa ON sa.project_student_id=ps.id
+             FROM osp_projects p
+             LEFT JOIN osp_project_students ps ON ps.project_id=p.id
+             LEFT JOIN osp_session_attendance sa ON sa.project_student_id=ps.id
              WHERE p.is_active=1
              GROUP BY p.id
              ORDER BY p.year DESC, p.name"
