@@ -27,6 +27,7 @@ data
 # Config files with secrets
 .config.json
 api/.config.json
+api/config.live.json
 api/server.log
 
 # Data backups
