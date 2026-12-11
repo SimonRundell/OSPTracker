@@ -20,6 +20,7 @@ export function StaffManager() {
   const [tempPass, setTempPass]   = useState(null);
   const [emailSent, setEmailSent] = useState(false);
   const [confirmDeact, setConfirmDeact] = useState(null);
+  const [filter, setFilter]       = useState('');
 
   const blankForm = { username:'', email:'', first_name:'', last_name:'', role:'staff' };
   const [form, setForm] = useState(blankForm);
@@ -93,11 +94,28 @@ export function StaffManager() {
 
   if (loading) return <p>Loading staff…</p>;
 
+  const needle = filter.trim().toLowerCase();
+  const filteredStaff = needle
+    ? staff.filter(s => `${s.username} ${s.first_name} ${s.last_name} ${s.email || ''}`.toLowerCase().includes(needle))
+    : staff;
+
   return (
     <div>
       <div className="page-header">
         <h3>Staff</h3>
         <button className="btn btn-primary" onClick={openCreate}>+ Add Staff</button>
+      </div>
+
+      <div className="filter-bar">
+        <label htmlFor="staff-filter" className="sr-only">Filter staff</label>
+        <input
+          id="staff-filter"
+          type="search"
+          className="filter-input"
+          value={filter}
+          onChange={e => setFilter(e.target.value)}
+          placeholder="Filter by name, username or email…"
+        />
       </div>
 
       {error && <div className="alert alert-danger">{error}</div>}
@@ -124,7 +142,7 @@ export function StaffManager() {
             </tr>
           </thead>
           <tbody>
-            {staff.map(s => (
+            {filteredStaff.map(s => (
               <tr key={s.id}>
                 <td>{s.username}</td>
                 <td>{s.first_name} {s.last_name}</td>
@@ -143,6 +161,11 @@ export function StaffManager() {
                 </td>
               </tr>
             ))}
+            {filteredStaff.length === 0 && (
+              <tr><td colSpan={7} className="text-center text-muted">
+                {needle ? `No staff match "${filter.trim()}".` : 'No staff found.'}
+              </td></tr>
+            )}
           </tbody>
         </table>
       </div>

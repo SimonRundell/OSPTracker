@@ -16,6 +16,7 @@ export function ProjectManager() {
   const [error, setError]       = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing]   = useState(null);
+  const [filter, setFilter]     = useState('');
 
   const currentYear = new Date().getFullYear();
   const blankForm = {
@@ -86,11 +87,28 @@ export function ProjectManager() {
 
   if (loading) return <p>Loading projects…</p>;
 
+  const needle = filter.trim().toLowerCase();
+  const filteredProjects = needle
+    ? projects.filter(p => `${p.name} ${p.year} ${p.centre_number}`.toLowerCase().includes(needle))
+    : projects;
+
   return (
     <div>
       <div className="page-header">
         <h3>Projects</h3>
         <button className="btn btn-primary" onClick={openCreate}>+ New Project</button>
+      </div>
+
+      <div className="filter-bar">
+        <label htmlFor="project-filter" className="sr-only">Filter projects</label>
+        <input
+          id="project-filter"
+          type="search"
+          className="filter-input"
+          value={filter}
+          onChange={e => setFilter(e.target.value)}
+          placeholder="Filter by name, year or centre number…"
+        />
       </div>
 
       {error && <div className="alert alert-danger">{error}</div>}
@@ -110,7 +128,7 @@ export function ProjectManager() {
             </tr>
           </thead>
           <tbody>
-            {projects.map(p => (
+            {filteredProjects.map(p => (
               <tr key={p.id}>
                 <td>{p.name}</td>
                 <td>{p.year}</td>
@@ -132,8 +150,10 @@ export function ProjectManager() {
                 </td>
               </tr>
             ))}
-            {projects.length === 0 && (
-              <tr><td colSpan={8} className="text-center text-muted">No projects found.</td></tr>
+            {filteredProjects.length === 0 && (
+              <tr><td colSpan={8} className="text-center text-muted">
+                {needle ? `No projects match "${filter.trim()}".` : 'No projects found.'}
+              </td></tr>
             )}
           </tbody>
         </table>

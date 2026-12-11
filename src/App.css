@@ -599,6 +599,32 @@ tfoot td {
 .modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
 
 /* --------------------------------------------------------------------------
+   Filter bar (StaffManager, StudentManager, ProjectManager)
+   -------------------------------------------------------------------------- */
+.filter-bar {
+  margin-bottom: 16px;
+}
+
+.filter-input {
+  width: 100%;
+  max-width: 360px;
+  font-family: var(--font-main);
+  font-size: 0.95rem;
+  padding: 8px 12px;
+  border: 1.5px solid var(--colour-border);
+  border-radius: var(--radius);
+  color: var(--colour-text);
+  background: var(--colour-surface);
+  transition: border-color 0.15s;
+}
+
+.filter-input:focus {
+  outline: 2px solid var(--colour-secondary);
+  outline-offset: 1px;
+  border-color: var(--colour-secondary);
+}
+
+/* --------------------------------------------------------------------------
    Tabs (AdminPage)
    -------------------------------------------------------------------------- */
 .tabs {
@@ -687,6 +713,18 @@ tfoot td {
 /* --------------------------------------------------------------------------
    Misc utilities
    -------------------------------------------------------------------------- */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .text-muted  { color: var(--colour-text-muted); }
 .text-danger { color: var(--colour-danger); }
 .text-success{ color: var(--colour-success); }

@@ -21,6 +21,7 @@ export function StudentManager() {
   const [showBulkImport, setShowBulkImport] = useState(false);
   const [editing, setEditing]     = useState(null);
   const [confirmDeact, setConfirmDeact] = useState(null);
+  const [filter, setFilter]       = useState('');
 
   const blankForm = { candidate_number: '', cis_ref: '', surname: '', first_name: '', time_extension_percent: 0, rest_breaks: false };
   const [form, setForm] = useState(blankForm);
@@ -91,6 +92,11 @@ export function StudentManager() {
 
   if (loading) return <p>Loading students…</p>;
 
+  const needle = filter.trim().toLowerCase();
+  const filteredStudents = needle
+    ? students.filter(s => `${s.surname} ${s.first_name} ${s.candidate_number} ${s.cis_ref || ''}`.toLowerCase().includes(needle))
+    : students;
+
   return (
     <div>
       <div className="page-header">
@@ -99,6 +105,18 @@ export function StudentManager() {
           <button className="btn btn-outline" onClick={() => setShowBulkImport(true)}>Bulk Import</button>
           <button className="btn btn-primary" onClick={openCreate}>+ Add Student</button>
         </div>
+      </div>
+
+      <div className="filter-bar">
+        <label htmlFor="student-filter" className="sr-only">Filter students</label>
+        <input
+          id="student-filter"
+          type="search"
+          className="filter-input"
+          value={filter}
+          onChange={e => setFilter(e.target.value)}
+          placeholder="Filter by name, candidate number or CIS ref…"
+        />
       </div>
 
       {error && <div className="alert alert-danger">{error}</div>}
@@ -118,7 +136,7 @@ export function StudentManager() {
             </tr>
           </thead>
           <tbody>
-            {students.map(s => (
+            {filteredStudents.map(s => (
               <tr key={s.id}>
                 <td>{s.candidate_number}</td>
                 <td>{s.cis_ref || '—'}</td>
@@ -138,8 +156,10 @@ export function StudentManager() {
                 </td>
               </tr>
             ))}
-            {students.length === 0 && (
-              <tr><td colSpan={8} className="text-center text-muted">No students found.</td></tr>
+            {filteredStudents.length === 0 && (
+              <tr><td colSpan={8} className="text-center text-muted">
+                {needle ? `No students match "${filter.trim()}".` : 'No students found.'}
+              </td></tr>
             )}
           </tbody>
         </table>

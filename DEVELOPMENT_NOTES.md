@@ -10,6 +10,27 @@ Last updated: 2026-12-11
 
 ## Version History
 
+### 0.4.4 (2026-12-11)
+
+Added a filter box to the Admin screen's Staff, Students and Projects
+tabs (`StaffManager`, `StudentManager`, `ProjectManager`), each matching
+case-insensitively as you type against the fields that identify that
+row: username/name/email for staff, surname/first name/candidate
+number/CIS reference for students, name/year/centre number for
+projects. Filtering is client-side over the already-loaded list — these
+tables are small (tens to low hundreds of rows) so no server round-trip
+is needed. Each table shows a "No X match "..."" empty state when the
+filter narrows to zero rows; the Staff table had no empty-state row at
+all before this, so one was added.
+
+The filter input (`.filter-input`) is a new, separate style from the
+existing `.form-group input:focus` pattern — it gets a real visible
+`outline`, not just a border colour change, per this project's own
+accessibility rule that every focusable element needs a visible focus
+ring. Added a reusable `.sr-only` utility class so the filter's `<label>`
+can stay in the accessibility tree without being shown visually next to
+its placeholder text.
+
 ### 0.4.3 (2026-12-11)
 
 Added a global loading overlay: a semi-opaque full-screen backdrop with a
