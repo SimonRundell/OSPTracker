@@ -27,11 +27,13 @@ switch ($action) {
      *              Inactive/deactivated students are excluded from this list.
      *
      * @param  void
-     * @return array[] { id, candidate_number, cis_ref, surname, first_name, is_active }
+     * @return array[] { id, candidate_number, cis_ref, surname, first_name,
+     *   time_extension_percent, rest_breaks, is_active }
      */
     case 'get_all':
         $result = $mysqli->query(
-            "SELECT id, candidate_number, cis_ref, surname, first_name, is_active
+            "SELECT id, candidate_number, cis_ref, surname, first_name,
+                    time_extension_percent, rest_breaks, is_active
              FROM osp_students WHERE is_active=1 ORDER BY surname, first_name"
         );
         $rows = [];
@@ -45,13 +47,15 @@ switch ($action) {
      * @description Returns a single student record by primary key.
      *
      * @param  int $id  Primary key of the student.
-     * @return array { id, candidate_number, cis_ref, surname, first_name, is_active }
+     * @return array { id, candidate_number, cis_ref, surname, first_name,
+     *   time_extension_percent, rest_breaks, is_active }
      * @throws 404  No student with that id.
      */
     case 'get_one':
         $id   = (int)($data['id'] ?? 0);
         $stmt = $mysqli->prepare(
-            "SELECT id, candidate_number, cis_ref, surname, first_name, is_active
+            "SELECT id, candidate_number, cis_ref, surname, first_name,
+                    time_extension_percent, rest_breaks, is_active
              FROM osp_students WHERE id=?"
         );
         $stmt->bind_param('i', $id);
@@ -107,7 +111,8 @@ switch ($action) {
      *
      * @param  int $student_id  Primary key of the student.
      * @return array {
-     *   student: { id, candidate_number, cis_ref, surname, first_name, is_active },
+     *   student: { id, candidate_number, cis_ref, surname, first_name,
+     *     time_extension_percent, rest_breaks, is_active },
      *   projects: array[] { project_student_id, project_id, project_name,
      *     year, project_is_active, time_extension_percent, rest_breaks, notes,
      *     total_minutes_allowed, total_minutes_used, minutes_remaining }
@@ -118,7 +123,8 @@ switch ($action) {
         $studentId = (int)($data['student_id'] ?? 0);
 
         $stmt = $mysqli->prepare(
-            "SELECT id, candidate_number, cis_ref, surname, first_name, is_active
+            "SELECT id, candidate_number, cis_ref, surname, first_name,
+                    time_extension_percent, rest_breaks, is_active
              FROM osp_students WHERE id=?"
         );
         $stmt->bind_param('i', $studentId);
@@ -158,9 +164,14 @@ switch ($action) {
      * @param  string|null $cis_ref           Internal MIS/CIS reference. Optional.
      * @param  string      $surname           Student surname.
      * @param  string      $first_name        Student first name.
+     * @param  int         $time_extension_percent  Default extra time for new
+     *                                               enrolments: 0, 10, 20, or 25. Optional, default 0.
+     * @param  int         $rest_breaks             Default rest breaks for new
+     *                                               enrolments: 1 or 0. Optional, default 0.
      * @return array { id: int, message: string }
-     * @throws 400  If candidate_number, surname or first_name are absent, or
-     *              candidate_number exceeds 30 characters.
+     * @throws 400  If candidate_number, surname or first_name are absent,
+     *              candidate_number exceeds 30 characters, or time_extension_percent
+     *              is not one of 0, 10, 20, 25.
      * @throws 409  If candidate_number already exists.
      */
     case 'create':
@@ -168,6 +179,8 @@ switch ($action) {
         $cisRef          = trim(strip_tags($data['cis_ref']          ?? '')) ?: null;
         $surname         = trim(strip_tags($data['surname']          ?? ''));
         $firstName       = trim(strip_tags($data['first_name']       ?? ''));
+        $timeExtensionPercent = (int)($data['time_extension_percent'] ?? 0);
+        $restBreaks           = (int)(bool)($data['rest_breaks']      ?? 0);
 
         if (!$candidateNumber || !$surname || !$firstName) {
             send_response('Candidate number, surname and first name are required.', 400);
@@ -175,12 +188,15 @@ switch ($action) {
         if (strlen($candidateNumber) > 30) {
             send_response('Candidate number must be 30 characters or fewer.', 400);
         }
+        if (!in_array($timeExtensionPercent, [0,10,20,25])) {
+            send_response('time_extension_percent must be 0, 10, 20, or 25.', 400);
+        }
 
         $stmt = $mysqli->prepare(
-            "INSERT INTO osp_students (candidate_number, cis_ref, surname, first_name)
-             VALUES (?, ?, ?, ?)"
+            "INSERT INTO osp_students (candidate_number, cis_ref, surname, first_name, time_extension_percent, rest_breaks)
+             VALUES (?, ?, ?, ?, ?, ?)"
         );
-        $stmt->bind_param('ssss', $candidateNumber, $cisRef, $surname, $firstName);
+        $stmt->bind_param('ssssii', $candidateNumber, $cisRef, $surname, $firstName, $timeExtensionPercent, $restBreaks);
         if (!$stmt->execute()) {
             log_info("Student create error: " . $stmt->error);
             send_response('Could not create student. Candidate number may already exist.', 409);
@@ -200,6 +216,9 @@ switch ($action) {
      * @param  string|null $cis_ref          Updated CIS reference (or empty to clear).
      * @param  string      $surname          Updated surname.
      * @param  string      $first_name       Updated first name.
+     * @param  int         $time_extension_percent  Updated default for new
+     *                                               enrolments: 0, 10, 20, or 25.
+     * @param  int         $rest_breaks             Updated default for new enrolments.
      * @return array { message: string }
      * @throws 400  Validation failure.
      */
@@ -209,15 +228,21 @@ switch ($action) {
         $cisRef          = trim(strip_tags($data['cis_ref']          ?? '')) ?: null;
         $surname         = trim(strip_tags($data['surname']          ?? ''));
         $firstName       = trim(strip_tags($data['first_name']       ?? ''));
+        $timeExtensionPercent = (int)($data['time_extension_percent'] ?? 0);
+        $restBreaks           = (int)(bool)($data['rest_breaks']      ?? 0);
 
         if (!$candidateNumber || !$surname || !$firstName) {
             send_response('Candidate number, surname and first name are required.', 400);
         }
+        if (!in_array($timeExtensionPercent, [0,10,20,25])) {
+            send_response('time_extension_percent must be 0, 10, 20, or 25.', 400);
+        }
 
         $stmt = $mysqli->prepare(
-            "UPDATE osp_students SET candidate_number=?, cis_ref=?, surname=?, first_name=? WHERE id=?"
+            "UPDATE osp_students SET candidate_number=?, cis_ref=?, surname=?, first_name=?,
+             time_extension_percent=?, rest_breaks=? WHERE id=?"
         );
-        $stmt->bind_param('ssssi', $candidateNumber, $cisRef, $surname, $firstName, $id);
+        $stmt->bind_param('ssssiii', $candidateNumber, $cisRef, $surname, $firstName, $timeExtensionPercent, $restBreaks, $id);
         $stmt->execute();
         $stmt->close();
         send_response(['message' => 'Student updated.']);

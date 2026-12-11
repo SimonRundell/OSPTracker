@@ -4,7 +4,7 @@ Project: SOP Tracker
 Audience: staff 
 Stack: React + Vite + JavaScript, PHP REST API in /api, MySQL, Axios.
 Host: Hostinger 
-Dev Environment:  Webserver is available at localhost:8080. MariaDB at localhost:3307 login root pwd 161787401 mysqld at C:\WINSRV\mariadb\bin php at C:\WINSRV\php Whole WAMP package is at C:\WINSERV. The package is available only to localhost as a security measure for this development machine. It is accepted that .htaccess is not read, but development will be targeted at an Apache Live deployment so .htaccess files should be written for that.
+Dev Environment:  Webserver is available at localhost:8080. MariaDB at localhost:3306 login root pwd 161787401 mysqld at C:\WINSRV\mariadb\bin php at C:\WINSRV\php Whole WAMP package is at C:\WINSERV. The package is available only to localhost as a security measure for this development machine. It is accepted that .htaccess is not read, but development will be targeted at an Apache Live deployment so .htaccess files should be written for that.
 
 
 

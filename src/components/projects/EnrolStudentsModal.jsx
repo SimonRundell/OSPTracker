@@ -57,7 +57,14 @@ export function EnrolStudentsModal({ projectId, onClose, onEnrolled }) {
   const toggleAll = (checked) => {
     setRows(prev => {
       const next = { ...prev };
-      available.forEach(s => { next[s.id] = { ...emptyRow(), ...next[s.id], checked }; });
+      available.forEach(s => {
+        const defaults = {
+          ...emptyRow(),
+          extension: parseInt(s.time_extension_percent) || 0,
+          restBreaks: !!parseInt(s.rest_breaks),
+        };
+        next[s.id] = { ...defaults, ...next[s.id], checked };
+      });
       return next;
     });
   };
@@ -116,7 +123,8 @@ export function EnrolStudentsModal({ projectId, onClose, onEnrolled }) {
               {!loading && available.length > 0 && (
                 <>
                   <p className="form-hint">
-                    Tick each student to enrol and set their individual access arrangements.
+                    Tick each student to enrol. Access arrangements are pre-filled from the
+                    student's own record and can be adjusted here just for this project.
                     Everyone else on the project keeps theirs unchanged.
                   </p>
                   <div className="table-wrapper">
@@ -141,7 +149,11 @@ export function EnrolStudentsModal({ projectId, onClose, onEnrolled }) {
                       </thead>
                       <tbody>
                         {available.map(s => {
-                          const row = rows[s.id] || emptyRow();
+                          const row = rows[s.id] || {
+                            ...emptyRow(),
+                            extension: parseInt(s.time_extension_percent) || 0,
+                            restBreaks: !!parseInt(s.rest_breaks),
+                          };
                           return (
                             <tr
                               key={s.id}

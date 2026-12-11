@@ -5,6 +5,7 @@
  */
 import axios from 'axios';
 import { getConfig } from '../config.js';
+import { startRequest, endRequest } from '../utils/loadingBus.js';
 
 /**
  * Posts an action to a PHP endpoint.
@@ -21,12 +22,17 @@ async function apiPost(endpoint, payload, token = null) {
   
   // Debug onby - log the API request details (endpoint, payload, token presence)
   // console.log("API Request", { endpoint, payload, token });
-  const response = await axios.post(
-    `${apiBase}/${endpoint}.php`,
-    payload,
-    { headers }
-  );
-  return response.data;
+  startRequest();
+  try {
+    const response = await axios.post(
+      `${apiBase}/${endpoint}.php`,
+      payload,
+      { headers }
+    );
+    return response.data;
+  } finally {
+    endRequest();
+  }
 }
 
 // ---------------------------------------------------------------------------

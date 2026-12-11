@@ -187,7 +187,7 @@ export function ProjectDetailPage() {
                   {user?.role === 'admin' && (
                     <td>
                       <div className="td-actions">
-                        <button className="btn btn-outline btn-sm" onClick={() => setEditingPs({...s})}>Edit</button>
+                        <button className="btn btn-outline btn-sm" onClick={() => setEditingPs({...s, rest_breaks: !!parseInt(s.rest_breaks)})}>Edit</button>
                         <button className="btn btn-danger btn-sm" onClick={() => requestUnenrol(s)}>Remove</button>
                       </div>
                     </td>
@@ -230,7 +230,7 @@ export function ProjectDetailPage() {
                 </div>
                 <div className="form-group">
                   <label>
-                    <input type="checkbox" checked={!!parseInt(editingPs.rest_breaks)} onChange={e => setEditingPs({...editingPs, rest_breaks: e.target.checked})} />
+                    <input type="checkbox" checked={editingPs.rest_breaks} onChange={e => setEditingPs({...editingPs, rest_breaks: e.target.checked})} />
                     {' '}Rest breaks
                   </label>
                 </div>

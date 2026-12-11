@@ -541,6 +541,8 @@ loaded on mount via the functions exported from `src/api/api.js`.
 | `StudentProfilePage`  | One student's enrolment across every project they're on (`/students/:id`) |
 | `ReportPage`          | Print-ready report: Summary / Session Log / Student Table  |
 | `ExportButtons`       | CSV download, Excel workbook (SheetJS), print trigger      |
+| `UserGuideDrawer`     | Bottom-left "User Guide" button; slide-in drawer with a screenshot walkthrough of core workflows |
+| `GlobalLoadingOverlay`| Full-screen backdrop + spinner shown while any API call is in flight |
 
 ---
 

@@ -4,11 +4,103 @@ Notes for future maintainers covering design decisions, known limitations,
 and planned improvements.
 
 Author: Simon Rundell, Exeter College 
-Last updated: 2026-12-08
+Last updated: 2026-12-11
 
 ---
 
 ## Version History
+
+### 0.4.3 (2026-12-11)
+
+Added a global loading overlay: a semi-opaque full-screen backdrop with a
+rotating spinner (`GlobalLoadingOverlay`, mounted once in `App.jsx`),
+shown whenever at least one API call is in flight. Previously the only
+feedback during a slow request was per-page "Loading…" text or — on a
+save inside a modal — nothing at all, which matters on the live Hostinger
+host and was also visible locally once the dev PHP/Apache stack was under
+any load.
+
+Every request already funnels through the single `apiPost()` choke point
+in `src/api/api.js`, so the hook-in is one `startRequest()`/`endRequest()`
+pair wrapped around the `axios.post()` call there — no per-component
+wiring needed. The in-flight count itself lives in a tiny framework-free
+pub/sub module, `src/utils/loadingBus.js`, so `api.js` doesn't need to
+import React; `GlobalLoadingOverlay` just subscribes to it.
+
+The overlay waits 150ms before showing itself, so a fast local response
+never flickers it on — confirmed with Playwright against a real (not
+artificially delayed) request, where the dev Apache/PHP stack's own
+latency was enough on its own to show it clearing correctly once the
+request settles. Sits at `z-index: 2100`, above the existing
+`.modal-overlay` (2000), so a save from inside a modal is still visibly
+blocked. `role="status"` + `aria-live="polite"` for screen readers;
+under `prefers-reduced-motion: reduce` the ring stops rotating and pulses
+opacity instead, rather than removing the loading cue entirely.
+
+### 0.4.2 (2026-12-10)
+
+Fixed: the Rest Breaks checkbox in the "Edit Access Arrangements" modal
+(`ProjectDetailPage`) looked unresponsive — clicking it never visibly
+toggled — even though the correct value was being saved underneath.
+Cause: `checked={!!parseInt(editingPs.rest_breaks)}` worked for the
+initial `"0"`/`"1"` string loaded from the API, but `onChange` stored a
+real boolean (`e.target.checked`); `parseInt(true)` is `NaN`, so every
+render after the first click evaluated to unchecked regardless of state.
+Fixed by normalising `rest_breaks` to a boolean once, when the edit
+modal opens, instead of re-coercing it on every render.
+
+### 0.4.1 (2026-12-10)
+
+Moved `time_extension_percent`/`rest_breaks` so they're no longer held
+only per-enrolment (`osp_project_students`). They're now also stored on
+`osp_students` as a per-student default (migration
+`data/migrations/002_add_student_access_defaults.sql`), editable from
+the Students admin screen. Enrolling a student onto a project
+(`enrol_student`/`bulk_enrol_students` in `api/projects.php`) copies the
+student's stored defaults into the new `osp_project_students` row
+whenever the caller doesn't explicitly send a value — an explicit value,
+including `0`/`false`, still wins. `EnrolStudentsModal` now pre-fills
+each student's row from their own defaults instead of always defaulting
+to None/unchecked. The per-project value on `ProjectDetailPage`'s existing
+"Edit Access Arrangements" modal is untouched and remains independently
+editable, exactly as before — only the *default used when first
+enrolling* changed.
+
+### 0.4.0 (2026-12-09)
+
+Added an in-app User Guide: a button fixed bottom-left on every page
+(`UserGuideDrawer`, mounted in `App.jsx` alongside `Footer`/`CMFloatAd`,
+only rendered when logged in) that slides a drawer in from the left.
+Seven topics — Getting Started, Creating a Project, Enrolling Students,
+Adding & Managing Sessions, Entering Attendance & Notes, Reports, Admin
+Tasks — each with written steps and a real screenshot.
+
+Screenshots live under `public/guide/*.png` and were captured against a
+real running local dev instance with Playwright (installed temporarily
+with `--no-save`, used once, then removed — it is not a project
+dependency), authenticated by minting a short-lived admin JWT locally
+rather than touching real login credentials. The Admin → Staff and
+Admin → Audit Log screenshots have their usernames/emails redacted
+client-side (DOM text swapped for placeholders before the screenshot,
+never written back to the database) since those tables show real
+colleagues' accounts rather than the anonymised student data. To refresh
+a screenshot later: start the dev server, mint a local JWT the same way
+(see `jwt_encode()` in `api/jwt_helpers.php` and the `jwt_secret` in
+`api/.config.json`), inject it into `localStorage` under `osp_token` /
+`osp_staff`, and re-capture — there's no committed script for this, it
+was written to a scratch file and discarded.
+
+Accessibility pass on the new drawer: `role="dialog"` + `aria-modal`,
+initial focus on the close button, Escape to close, a Tab/Shift+Tab trap
+that cycles focus within the drawer while open, and a 44×44 touch target
+on its close button (the shared `.modal-close` class used by every other
+modal in the app has no minimum size — out of scope to change everywhere
+here, flagged below). Background content (`NavBar`/`main`/`Footer`) is
+not `aria-hidden` while the drawer is open — also true of every existing
+modal in this app (`ConfirmDialog`, `EnrolStudentsModal`,
+`SessionFormModal`, `StudentDetailModal`); worth an app-wide pass if
+screen-reader use becomes a priority, but not done here to keep this
+change scoped to the new feature.
 
 ### 0.3.0 (2026-12-08)
 

@@ -6,6 +6,8 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext.jsx';
 import { NavBar } from './components/shared/NavBar.jsx';
 import { Footer } from './components/shared/Footer.jsx';
+import { UserGuideDrawer } from './components/shared/UserGuideDrawer.jsx';
+import { GlobalLoadingOverlay } from './components/shared/GlobalLoadingOverlay.jsx';
 import { ProtectedRoute } from './components/shared/ProtectedRoute.jsx';
 import CMFloatAd from './cmFloatAd.jsx';
 import LoginPage from './components/auth/LoginPage.jsx';
@@ -60,7 +62,9 @@ function App() {
         </Routes>
       </main>
       <Footer />
+      <UserGuideDrawer />
       <CMFloatAd />
+      <GlobalLoadingOverlay />
     </AuthProvider>
   );
 }

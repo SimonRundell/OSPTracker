@@ -22,7 +22,7 @@ export function StudentManager() {
   const [editing, setEditing]     = useState(null);
   const [confirmDeact, setConfirmDeact] = useState(null);
 
-  const blankForm = { candidate_number: '', cis_ref: '', surname: '', first_name: '' };
+  const blankForm = { candidate_number: '', cis_ref: '', surname: '', first_name: '', time_extension_percent: 0, rest_breaks: false };
   const [form, setForm] = useState(blankForm);
 
   const loadStudents = useCallback(async () => {
@@ -39,7 +39,12 @@ export function StudentManager() {
   useEffect(() => { loadStudents(); }, [loadStudents]);
 
   const openCreate = () => { setEditing(null); setForm(blankForm); setError(''); setShowForm(true); };
-  const openEdit   = (s) => { setEditing(s); setForm({ id: s.id, candidate_number: s.candidate_number, cis_ref: s.cis_ref || '', surname: s.surname, first_name: s.first_name }); setError(''); setShowForm(true); };
+  const openEdit   = (s) => { setEditing(s); setForm({
+    id: s.id, candidate_number: s.candidate_number, cis_ref: s.cis_ref || '',
+    surname: s.surname, first_name: s.first_name,
+    time_extension_percent: parseInt(s.time_extension_percent) || 0,
+    rest_breaks: !!parseInt(s.rest_breaks),
+  }); setError(''); setShowForm(true); };
 
   /**
    * Validate and submit create/update.
@@ -52,11 +57,16 @@ export function StudentManager() {
       setError('Candidate number is required and must be 30 characters or fewer.');
       return;
     }
+    const payload = {
+      ...form,
+      time_extension_percent: parseInt(form.time_extension_percent) || 0,
+      rest_breaks: form.rest_breaks ? 1 : 0,
+    };
     try {
       if (editing) {
-        await api.updateStudent(token, form);
+        await api.updateStudent(token, payload);
       } else {
-        await api.createStudent(token, form);
+        await api.createStudent(token, payload);
       }
       setShowForm(false);
       loadStudents();
@@ -101,6 +111,8 @@ export function StudentManager() {
               <th>CIS Ref</th>
               <th>Surname</th>
               <th>First Name</th>
+              <th>Time Ext.</th>
+              <th>Rest Breaks</th>
               <th>Status</th>
               <th>Actions</th>
             </tr>
@@ -112,6 +124,8 @@ export function StudentManager() {
                 <td>{s.cis_ref || '—'}</td>
                 <td>{s.surname}</td>
                 <td>{s.first_name}</td>
+                <td>{parseInt(s.time_extension_percent) ? `${s.time_extension_percent}%` : 'None'}</td>
+                <td>{parseInt(s.rest_breaks) ? 'Yes' : 'No'}</td>
                 <td><span className={`badge badge-${parseInt(s.is_active) ? 'active' : 'inactive'}`}>{parseInt(s.is_active) ? 'Active' : 'Inactive'}</span></td>
                 <td>
                   <div className="td-actions">
@@ -125,7 +139,7 @@ export function StudentManager() {
               </tr>
             ))}
             {students.length === 0 && (
-              <tr><td colSpan={6} className="text-center text-muted">No students found.</td></tr>
+              <tr><td colSpan={8} className="text-center text-muted">No students found.</td></tr>
             )}
           </tbody>
         </table>
@@ -165,6 +179,32 @@ export function StudentManager() {
                   <div className="form-group">
                     <label>First Name <span className="text-danger">*</span></label>
                     <input type="text" value={form.first_name} onChange={e => setForm({...form, first_name: e.target.value})} required />
+                  </div>
+                </div>
+                <div className="form-row">
+                  <div className="form-group">
+                    <label>Time Extension</label>
+                    <select
+                      value={form.time_extension_percent}
+                      onChange={e => setForm({...form, time_extension_percent: parseInt(e.target.value)})}
+                    >
+                      <option value={0}>None (0%)</option>
+                      <option value={10}>10% extra time</option>
+                      <option value={20}>20% extra time</option>
+                      <option value={25}>25% extra time</option>
+                    </select>
+                    <small className="form-hint">Default used when enrolling this student on a new project.</small>
+                  </div>
+                  <div className="form-group">
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={form.rest_breaks}
+                        onChange={e => setForm({...form, rest_breaks: e.target.checked})}
+                      />
+                      {' '}Rest breaks
+                    </label>
+                    <small className="form-hint">Default used when enrolling this student on a new project.</small>
                   </div>
                 </div>
               </div>

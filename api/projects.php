@@ -18,6 +18,30 @@ require_once __DIR__ . '/jwt_helpers.php';
 $jwtPayload = require_auth($config);
 $action     = $data['action'] ?? '';
 
+/**
+ * Look up a student's stored default access arrangements, used to pre-fill
+ * a new osp_project_students row when enrolment doesn't send its own values.
+ *
+ * @param  mysqli $mysqli
+ * @param  int    $studentId
+ * @return array { time_extension_percent: int, rest_breaks: int }
+ */
+function fetch_student_access_defaults($mysqli, $studentId) {
+    $defaults = ['time_extension_percent' => 0, 'rest_breaks' => 0];
+    $stmt = $mysqli->prepare(
+        "SELECT time_extension_percent, rest_breaks FROM osp_students WHERE id=?"
+    );
+    $stmt->bind_param('i', $studentId);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    if ($row) {
+        $defaults['time_extension_percent'] = (int)$row['time_extension_percent'];
+        $defaults['rest_breaks']             = (int)$row['rest_breaks'];
+    }
+    return $defaults;
+}
+
 switch ($action) {
 
     /**
@@ -180,7 +204,9 @@ switch ($action) {
      * @param  int         $project_id             Primary key of the project.
      * @param  int         $student_id             Primary key of the student.
      * @param  int         $time_extension_percent Extra time: 0, 10, 20, or 25.
+     *                                              Omit to copy the student's own default.
      * @param  int         $rest_breaks            1 if rest breaks are granted, 0 otherwise.
+     *                                              Omit to copy the student's own default.
      * @param  string|null $notes                  Optional access arrangement notes.
      * @return array { id: int, message: string }  id = new project_students.id
      * @throws 400  If time_extension_percent is not one of 0, 10, 20, 25.
@@ -189,11 +215,15 @@ switch ($action) {
      */
     case 'enrol_student':
         require_admin($jwtPayload);
-        $projectId             = (int)($data['project_id']             ?? 0);
-        $studentId             = (int)($data['student_id']             ?? 0);
-        $timeExtensionPercent  = (int)($data['time_extension_percent'] ?? 0);
-        $restBreaks            = (int)(bool)($data['rest_breaks']      ?? 0);
-        $notes                 = trim(strip_tags($data['notes']        ?? '')) ?: null;
+        $projectId = (int)($data['project_id'] ?? 0);
+        $studentId = (int)($data['student_id'] ?? 0);
+        $notes     = trim(strip_tags($data['notes'] ?? '')) ?: null;
+
+        $studentDefaults = fetch_student_access_defaults($mysqli, $studentId);
+        $timeExtensionPercent = array_key_exists('time_extension_percent', $data)
+            ? (int)$data['time_extension_percent'] : $studentDefaults['time_extension_percent'];
+        $restBreaks = array_key_exists('rest_breaks', $data)
+            ? (int)(bool)$data['rest_breaks'] : $studentDefaults['rest_breaks'];
 
         if (!in_array($timeExtensionPercent, [0,10,20,25])) {
             send_response('time_extension_percent must be 0, 10, 20, or 25.', 400);
@@ -224,6 +254,8 @@ switch ($action) {
      *
      * @param  int    $project_id  Primary key of the project.
      * @param  array  $students    [{ student_id, time_extension_percent, rest_breaks, notes }, ...]
+     *                             time_extension_percent/rest_breaks are optional per row;
+     *                             when omitted, the student's own stored default is copied in.
      * @return array { inserted: int, skipped: int, failed: int, results: array[] }
      * @throws 400  If students is missing, empty, or has more than 200 rows.
      * @throws 403  If caller is not an admin.
@@ -249,10 +281,14 @@ switch ($action) {
         );
         $inserted = 0; $skipped = 0; $failed = 0; $results = [];
         foreach ($rows as $row) {
-            $studentId            = (int)($row['student_id']             ?? 0);
-            $timeExtensionPercent = (int)($row['time_extension_percent'] ?? 0);
-            $restBreaks           = (int)(bool)($row['rest_breaks']      ?? 0);
-            $notes                = trim(strip_tags($row['notes']        ?? '')) ?: null;
+            $studentId = (int)($row['student_id'] ?? 0);
+            $notes     = trim(strip_tags($row['notes'] ?? '')) ?: null;
+
+            $studentDefaults = fetch_student_access_defaults($mysqli, $studentId);
+            $timeExtensionPercent = array_key_exists('time_extension_percent', $row)
+                ? (int)$row['time_extension_percent'] : $studentDefaults['time_extension_percent'];
+            $restBreaks = array_key_exists('rest_breaks', $row)
+                ? (int)(bool)$row['rest_breaks'] : $studentDefaults['rest_breaks'];
 
             if (!$studentId || !in_array($timeExtensionPercent, [0,10,20,25])) {
                 $failed++;
